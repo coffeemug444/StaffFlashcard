@@ -181,44 +181,24 @@ void Staff::setCorrectFeedback()
    m_feedback_clock.restart();
 }
 
-void Staff::setIncorrectFeedback(int tone_index)
+void Staff::setIncorrectFeedback(NoteOctave detected_note)
 {
-   const Note ghost_note = mapIndexToNote(tone_index);
-   int best_position = 0;
-   int best_distance = -1;
-   for (int octave = 0; octave <= 3; ++octave)
-   {
-      const int position = mapNoteToStaffIndex({ghost_note, octave});
-      if (position < 0 or position > MAX_STAFF_POSITION)
-      {
-         continue;
-      }
-      const int distance = position > m_staff_position
-                              ? position - m_staff_position
-                              : m_staff_position - position;
-      if (best_distance < 0 or distance < best_distance)
-      {
-         best_distance = distance;
-         best_position = position;
-      }
-   }
-
-   m_ghost_tone_index = tone_index;
-   m_ghost_staff_position = best_position;
+   m_ghost_note = detected_note;
    m_feedback = Feedback::INCORRECT;
    m_feedback_clock.restart();
 }
 
-void Staff::guessNote(int tone_index)
+void Staff::guessNote(NoteOctave detected_note)
 {
-   const bool correct = tone_index == toneIndex(m_current_note.note);
+   const bool correct =
+      noteOctaveIndex(detected_note) == noteOctaveIndex(m_current_note);
    if (correct)
    {
       setCorrectFeedback();
    }
    else
    {
-      setIncorrectFeedback(tone_index);
+      setIncorrectFeedback(detected_note);
    }
 
    if (m_timeout > m_clock.getElapsedTime().asMilliseconds())
@@ -243,7 +223,7 @@ void Staff::guessNote(int tone_index)
 
 void Staff::cheat()
 {
-   guessNote(toneIndex(m_current_note.note));
+   guessNote(m_current_note);
 }
 
 float Staff::feedbackIntensity() const
@@ -295,9 +275,10 @@ void Staff::drawGlow(sf::RenderTarget& target, float intensity) const
 
 void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
 {
+   const int ghost_staff_position = mapNoteToStaffIndex(m_ghost_note);
    const float x = m_height * 0.4f;
    const float y =
-      HEIGHT_OFFSET + m_y1 - ((m_ghost_staff_position * m_note_height) / 2.f)
+      HEIGHT_OFFSET + m_y1 - ((ghost_staff_position * m_note_height) / 2.f)
       + (m_height * 0.8f);
 
    const auto ghost_alpha =
@@ -305,9 +286,11 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    const auto ledger_alpha =
       static_cast<std::uint8_t>(static_cast<float>(GHOST_LEDGER_ALPHA) * intensity);
 
-   drawLedgerLines(target, m_ghost_staff_position, ledger_alpha);
+   if (ghost_staff_position >= 0 and ghost_staff_position <= MAX_STAFF_POSITION)
+   {
+      drawLedgerLines(target, ghost_staff_position, ledger_alpha);
+   }
 
-   const Note ghost_note = mapIndexToNote(m_ghost_tone_index);
    const sf::Color ghost_color{160, 195, 255, ghost_alpha};
 
    sf::Text ghost = m_note;
@@ -315,7 +298,7 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    ghost.setFillColor(ghost_color);
    target.draw(ghost);
 
-   switch (getModifier(ghost_note))
+   switch (getModifier(m_ghost_note.note))
    {
    case NoteModifier::FLAT:
    {

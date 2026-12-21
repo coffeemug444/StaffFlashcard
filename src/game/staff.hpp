@@ -17,7 +17,7 @@ public:
 
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
-   void guessNote(int tone_index);
+   void guessNote(NoteOctave detected_note);
    void cheat();
 
 private:
@@ -39,7 +39,7 @@ private:
    float feedbackIntensity() const;
 
    void setCorrectFeedback();
-   void setIncorrectFeedback(int tone_index);
+   void setIncorrectFeedback(NoteOctave detected_note);
    void setRandomNote();
 
    std::vector<NoteSet> m_note_sets;
@@ -69,8 +69,7 @@ private:
    bool m_display_note{false};
 
    Feedback m_feedback{Feedback::NONE};
-   int m_ghost_tone_index{0};
-   int m_ghost_staff_position{0};
+   NoteOctave m_ghost_note{Note::A, -1};
 
    sf::Clock m_clock;
    sf::Clock m_feedback_clock;

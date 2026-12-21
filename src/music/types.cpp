@@ -143,7 +143,10 @@ int toneIndex(Note note)
 
 int noteOctaveIndex(NoteOctave note_octave)
 {
-   return ((toneIndex(note_octave.note) + 5) % 12) + (12 * note_octave.octave);
+   const int letter = letterIndex(note_octave.note);
+   const int natural_offset = (NATURAL_TONES.at(letter) + 5) % 12;
+   const int modifier = static_cast<int>(getModifier(note_octave.note));
+   return (12 * note_octave.octave) + natural_offset + modifier;
 }
 
 NoteModifier getModifier(Note note)

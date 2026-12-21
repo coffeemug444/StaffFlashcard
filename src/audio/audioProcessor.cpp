@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <utility>
@@ -12,8 +13,6 @@
 // #define DEBUG
 
 #ifdef DEBUG
-#include "music/types.hpp"
-
 #include <fmt/color.h>
 #include <fmt/core.h>
 #endif
@@ -121,12 +120,15 @@ std::array<double, ANALYSED_NOTE_COUNT> measureNotePowers(
    return powers;
 }
 
-// Combines each candidate note with its harmonics and subtracts likely
-// sub-harmonics from other strings, then folds the five octave candidates
-// into one power per pitch class.
-std::array<double, NOTE_BIN_COUNT> scorePitchClasses(
+// Scores each candidate note with its harmonic series, favouring lower
+// harmonics so octave duplicates do not tie, and subtracting likely
+// sub-harmonics so a harmonic of a lower note does not win for a higher note.
+std::array<double, DETECTED_NOTE_COUNT> scoreNotes(
    const std::array<double, ANALYSED_NOTE_COUNT>& powers)
 {
+   constexpr std::array<double, 5> HARMONIC_WEIGHTS = {1.4, 1.1, 0.9, 0.8, 0.7};
+   constexpr double SUBHARMONIC_WEIGHT = 1.0;
+
    auto powerAt = [&](int index) {
       if (index < 0 or index >= ANALYSED_NOTE_COUNT)
       {
@@ -135,27 +137,47 @@ std::array<double, NOTE_BIN_COUNT> scorePitchClasses(
       return powers.at(static_cast<std::size_t>(index));
    };
 
-   std::array<double, NOTE_BIN_COUNT> bins{};
+   std::array<double, DETECTED_NOTE_COUNT> scores{};
    for (int note = 0; note < DETECTED_NOTE_COUNT; ++note)
    {
-      const double sub_harm2 = powerAt(note - 24 - 4); // (1/5) * frequency
-      const double sub_harm1 = powerAt(note - 12 - 7); // (1/3) * frequency
       const double base = powerAt(note);                // 1 * frequency
       const double octave = powerAt(note + 12);         // 2 * frequency
       const double harm1 = powerAt(note + 12 + 7);      // 3 * frequency
       const double double_octave = powerAt(note + 24);  // 4 * frequency
       const double harm2 = powerAt(note + 24 + 4);      // 5 * frequency
+      const double sub_octave = powerAt(note - 12);     // (1/2) * frequency
+      const double sub_harm1 = powerAt(note - 12 - 7);  // (1/3) * frequency
+      const double sub_octave2 = powerAt(note - 24);    // (1/4) * frequency
+      const double sub_harm2 = powerAt(note - 24 - 4);  // (1/5) * frequency
 
-      bins.at(note % NOTE_BIN_COUNT) +=
-         base + octave + double_octave + harm1 + harm2 - sub_harm1 - sub_harm2;
+      scores.at(note) =
+         (HARMONIC_WEIGHTS.at(0) * base)
+         + (HARMONIC_WEIGHTS.at(1) * octave)
+         + (HARMONIC_WEIGHTS.at(2) * harm1)
+         + (HARMONIC_WEIGHTS.at(3) * double_octave)
+         + (HARMONIC_WEIGHTS.at(4) * harm2)
+         - SUBHARMONIC_WEIGHT
+              * (sub_octave + sub_harm1 + sub_octave2 + sub_harm2);
    }
-   return bins;
+   return scores;
+}
+
+// Converts the detector's semitone grid (0 = A1 at 55 Hz) to the project's
+// NoteOctave scheme, where low E (E0) is at index 7.
+NoteOctave noteOctaveFromDetectorIndex(int note_index)
+{
+   const int wrapped = ((note_index % NOTE_BIN_COUNT) + NOTE_BIN_COUNT)
+                       % NOTE_BIN_COUNT;
+   const Note note = mapIndexToNote(wrapped);
+   const int chromatic_offset = (wrapped + 5) % NOTE_BIN_COUNT;
+   const int octave = (note_index - 7 - chromatic_offset) / NOTE_BIN_COUNT;
+   return {note, octave};
 }
 
 } // namespace
 
-AudioProcessor::AudioProcessor(std::function<void(int)> on_tone_index_guessed)
-   : m_on_tone_index_guessed{std::move(on_tone_index_guessed)}
+AudioProcessor::AudioProcessor(std::function<void(NoteOctave)> on_note_guessed)
+   : m_on_note_guessed{std::move(on_note_guessed)}
    , m_samples(WINDOW_SAMPLES, 0.0)
 {
    m_buffer.reserve(WINDOW_SAMPLES + HOP_SAMPLES);
@@ -198,27 +220,37 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
 #endif
 
    const auto note_powers = measureNotePowers(m_samples);
-   const auto bins = scorePitchClasses(note_powers);
+   const auto scores = scoreNotes(note_powers);
 
 #ifdef DEBUG
    const auto elapsed = clock.getElapsedTime().asMicroseconds() - start;
    fmt::println("{}us", elapsed);
 #endif
 
-   const auto best_note = std::ranges::max_element(bins);
+   const auto best_note = std::ranges::max_element(scores);
    const double best_power = *best_note;
-   const int tone_index = static_cast<int>(std::ranges::distance(bins.begin(), best_note));
+   const int note_index = static_cast<int>(std::ranges::distance(scores.begin(), best_note));
 
-   std::array<double, NOTE_BIN_COUNT> sorted_bins = bins;
-   std::ranges::sort(sorted_bins, std::greater<double>{});
-   const double second_best_power = sorted_bins.at(1);
-   const double ratio = best_power / second_best_power;
+   std::array<double, DETECTED_NOTE_COUNT> sorted_scores = scores;
+   std::ranges::sort(sorted_scores, std::greater<double>{});
+   const double second_best_power = sorted_scores.at(1);
+   const double ratio =
+      second_best_power > 0.0
+         ? best_power / second_best_power
+         : std::numeric_limits<double>::infinity();
+
+   const NoteOctave detected_note = noteOctaveFromDetectorIndex(note_index);
 
 #ifdef DEBUG
    const bool note_is_checkable = best_power > MIN_NOTE_POWER and ratio > MIN_NOTE_RATIO;
    const fmt::color print_color = note_is_checkable ? fmt::color::green : fmt::color::red;
-   fmt::print(fmt::fg(print_color), "Best note: {}, power: {}, ratio: {:.2f}\n",
-              mapIndexToNote(tone_index), best_power, ratio);
+   fmt::print(
+      fmt::fg(print_color),
+      "Best note: {}{}, power: {}, ratio: {:.2f}\n",
+      format_as(detected_note.note),
+      detected_note.octave,
+      best_power,
+      ratio);
 #endif
 
    if (best_power < MIN_NOTE_POWER or ratio < MIN_NOTE_RATIO)
@@ -226,6 +258,6 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
       return true;
    }
 
-   m_on_tone_index_guessed(tone_index);
+   m_on_note_guessed(detected_note);
    return true;
 }
