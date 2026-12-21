@@ -1,6 +1,7 @@
 #include "main.hpp"
 
 #include "bs_assert.hpp"
+#include "ui/theme.hpp"
 
 #include <SFML/Audio.hpp>
 #include <SFML/Graphics.hpp>
@@ -30,8 +31,6 @@ sf::Vector2<B> convertVec(const sf::Vector2<A>& vec)
    };
 }
 
-constexpr sf::Color BACKGROUND_COLOR{14, 12, 28};
-constexpr sf::Vector2f NOTES_SETUP_SIZE{790.f, 300.f};
 constexpr sf::Vector2f RUNNING_SIZE{270.f, 510.f};
 
 } // namespace
@@ -67,6 +66,10 @@ void Main::handleKeyPressed(const sf::Event::KeyPressed& event)
       if (m_stage == Stage::RUNNING)
       {
          m_staff.cheat();
+      }
+      else if (m_stage == Stage::NOTES_SETUP)
+      {
+         m_staff_setup.activate();
       }
       break;
    case sf::Keyboard::Key::Backspace:
@@ -173,7 +176,7 @@ void Main::gotoAudioSetup()
 void Main::gotoNotesSetup()
 {
    m_audio_processor.stop();
-   setWindowSize(NOTES_SETUP_SIZE);
+   setWindowSize(StaffSetup::preferredSize());
    m_stage = Stage::NOTES_SETUP;
 }
 
@@ -198,8 +201,10 @@ void Main::setWindowSize(const sf::Vector2f& size)
 
 Main::Main()
    : m_window{sf::VideoMode({1, 1}), "Staff flashcard", sf::Style::Titlebar | sf::Style::Close}
-   , m_staff{200}
-   , m_staff_setup{std::bind_front(&Main::gotoRunning, this)}
+   , m_staff{RUNNING_SIZE, 200.f}
+   , m_staff_setup{
+        std::bind_front(&Main::gotoRunning, this),
+        std::bind_front(&Main::gotoAudioSetup, this)}
    , m_audio_processor{std::bind_front(&Staff::guessNote, &m_staff)}
    , m_stage{Stage::AUDIO_SETUP}
    , m_audio_setup{
@@ -215,7 +220,7 @@ void Main::loop()
    {
       pollEvents();
 
-      m_window.clear(BACKGROUND_COLOR);
+      m_window.clear(theme::BACKGROUND);
       switch (m_stage)
       {
       case Stage::AUDIO_SETUP:

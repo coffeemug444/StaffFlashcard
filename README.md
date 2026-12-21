@@ -14,14 +14,11 @@ Generate the build files and build the project:
 `mkdir build && cd build && cmake .. && cmake --build .`
 
 # Usage #
-Navigate to `build/bin` and run `./StaffFlashcard` in your terminal. This will prompt you to select the microphone you wish to use, ie.
+Navigate to `build/bin` and run `./StaffFlashcard` in your terminal. Choose the audio input connected to your guitar (the last working device is remembered).
 
-```
-$ ./StaffFlashcard
-0. Rocksmith Guitar Adapter Mono
-1. Monitor of Starship/Matisse HD Audio Controller Analog Stereo
-2. Starship/Matisse HD Audio Controller Analog Stereo
-3. Monitor of Navi 21/23 HDMI/DP Audio Controller Digital Stereo (HDMI)
-```
+Use the Practice Setup window to choose what to practise:
+- **Scales**: pick one root and one scale type.
+- **Fret Positions**: pick one or more fret positions, optionally including sharps and flats.
+- **Strings**: pick one or more strings, optionally including sharps and flats.
 
-Type the number corresponding to the microphone and the program will start. Now just play the notes as they appear on the screen
+Press **Start Practice** (or Enter) to begin, then play the notes as they appear on the staff. **Backspace** returns to the previous screen and **Escape** closes the window.

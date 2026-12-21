@@ -9,36 +9,41 @@ namespace
 constexpr unsigned TEXT_SIZE = 22;
 constexpr float TEXT_PADDING_X = 12.f;
 
+const theme::Palette& paletteFor(ui::ButtonStyle style)
+{
+   return style == ui::ButtonStyle::PRIMARY ? theme::PRIMARY_PALETTE
+                                            : theme::STANDARD_PALETTE;
 }
+
+} // namespace
 
 Clickable::Clickable(
    const std::string& text,
    sf::Vector2f size,
    bool toggles,
-   std::optional<float> text_left)
+   std::optional<float> text_left,
+   ui::ButtonStyle style,
+   bool radio)
    : m_text{ui::font(), text, TEXT_SIZE}
    , m_toggles{toggles}
+   , m_radio{radio}
+   , m_style{style}
+   , m_text_left{text_left}
 {
    m_text.setStyle(sf::Text::Bold);
 
-   const sf::Vector2f background_size =
-      size != sf::Vector2f{}
-         ? size
-         : sf::Vector2f{m_text.getGlobalBounds().size.x + (2.f * TEXT_PADDING_X),
-                        ui::BUTTON_HEIGHT};
+   sf::Vector2f background_size = size;
+   if (background_size.x == 0.f and background_size.y == 0.f)
+   {
+      background_size = {
+         m_text.getLocalBounds().size.x + (2.f * TEXT_PADDING_X),
+         ui::BUTTON_HEIGHT,
+      };
+   }
    m_background.setSize(background_size);
    m_background.setOutlineThickness(2.f);
-   applyStyle(theme::STANDARD_FILL, theme::STANDARD_OUTLINE);
-
-   // Center the glyph bounds rather than the text origin.
-   const sf::FloatRect text_bounds = m_text.getGlobalBounds();
-   const float x = text_left.has_value()
-                      ? *text_left
-                      : (background_size.x - text_bounds.size.x) / 2.f;
-   m_text.setPosition({
-      x - text_bounds.position.x,
-      ((background_size.y - text_bounds.size.y) / 2.f) - text_bounds.position.y,
-   });
+   setSize(background_size);
+   refreshStyle();
 }
 
 void Clickable::setPosition(const sf::Vector2f& pos)
@@ -52,81 +57,99 @@ void Clickable::move(const sf::Vector2f& diff)
    m_text.move(diff);
 }
 
+void Clickable::setSize(const sf::Vector2f& size)
+{
+   const sf::Vector2f origin = m_background.getPosition();
+   m_background.setSize(size);
+
+   // Center the glyph bounds rather than the text origin.
+   const sf::FloatRect bounds = m_text.getLocalBounds();
+   const float x = m_text_left.has_value()
+                      ? *m_text_left
+                      : (size.x - bounds.size.x) / 2.f;
+   const float y = (size.y - bounds.size.y) / 2.f;
+   m_text.setPosition({
+      origin.x + x - bounds.position.x,
+      origin.y + y - bounds.position.y,
+   });
+}
+
 sf::Vector2f Clickable::getSize() const
 {
    return m_background.getSize();
 }
 
-void Clickable::mouseMoved(const sf::Vector2f& pos)
+void Clickable::setChecked(bool checked)
 {
-   if (m_pressing)
+   if (not m_toggles)
    {
       return;
    }
+   m_checked = checked;
+   refreshStyle();
+}
 
-   if (m_toggles && m_checked)
+void Clickable::setEnabled(bool enabled)
+{
+   m_enabled = enabled;
+   if (not enabled)
    {
-      if (hovering(pos))
-      {
-         applyStyle(theme::HOVER_PRESSED_FILL, theme::HOVER_PRESSED_OUTLINE);
-      }
-      else
-      {
-         applyStyle(theme::PRESSED_FILL, theme::PRESSED_OUTLINE);
-      }
+      m_pressing = false;
    }
-   else if (hovering(pos))
+   refreshStyle();
+}
+
+void Clickable::mouseMoved(const sf::Vector2f& pos)
+{
+   m_hovered = hovering(pos);
+   if (not m_pressing)
    {
-      applyStyle(theme::HOVER_FILL, theme::HOVER_OUTLINE);
-   }
-   else
-   {
-      applyStyle(theme::STANDARD_FILL, theme::STANDARD_OUTLINE);
+      refreshStyle();
    }
 }
 
 void Clickable::mouseDown(const sf::Vector2f& pos)
 {
-   m_pressing = hovering(pos);
-   if (m_pressing)
-   {
-      applyStyle(theme::PRESSING_FILL, theme::PRESSING_OUTLINE);
-   }
+   m_hovered = hovering(pos);
+   m_pressing = m_enabled and m_hovered;
+   refreshStyle();
 }
 
 void Clickable::mouseUp(const sf::Vector2f& pos)
 {
-   if (m_toggles)
-   {
-      if (not m_pressing)
-      {
-         return;
-      }
+   const bool was_pressing = m_pressing;
+   m_pressing = false;
+   m_hovered = hovering(pos);
 
-      // Releasing outside an active toggle cancels it, matching the original behaviour.
-      m_checked = not m_checked and hovering(pos);
-      m_pressing = false;
-      if (m_checked)
+   if (m_enabled and m_toggles)
+   {
+      if (was_pressing)
       {
-         applyStyle(theme::HOVER_PRESSED_FILL, theme::HOVER_PRESSED_OUTLINE);
+         // Radio controls stay checked when clicked again; toggles uncheck.
+         // Releasing outside cancels either kind.
+         if (m_radio)
+         {
+            m_checked = m_hovered;
+         }
+         else
+         {
+            m_checked = not m_checked and m_hovered;
+         }
+         refreshStyle();
+         onActivate();
       }
       else
       {
-         applyStyle(theme::HOVER_FILL, theme::HOVER_OUTLINE);
+         refreshStyle();
       }
       return;
    }
 
-   if (m_pressing and hovering(pos))
+   if (m_enabled and was_pressing and m_hovered)
    {
-      applyStyle(theme::HOVER_FILL, theme::HOVER_OUTLINE);
       onActivate();
    }
-   else
-   {
-      applyStyle(theme::STANDARD_FILL, theme::STANDARD_OUTLINE);
-   }
-   m_pressing = false;
+   refreshStyle();
 }
 
 void Clickable::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) const
@@ -138,6 +161,49 @@ void Clickable::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) cons
 bool Clickable::hovering(const sf::Vector2f& pos) const
 {
    return m_background.getGlobalBounds().contains(pos);
+}
+
+void Clickable::refreshStyle()
+{
+   if (not m_enabled)
+   {
+      applyStyle(theme::DISABLED_FILL, theme::DISABLED_OUTLINE);
+      m_text.setFillColor(theme::TEXT_DISABLED);
+      return;
+   }
+
+   m_text.setFillColor(theme::TEXT_PRIMARY);
+   const theme::Palette& palette = paletteFor(m_style);
+
+   if (m_toggles and m_checked)
+   {
+      if (m_pressing)
+      {
+         applyStyle(palette.pressing_fill, palette.pressing_outline);
+      }
+      else if (m_hovered)
+      {
+         applyStyle(palette.hover_pressed_fill, palette.hover_pressed_outline);
+      }
+      else
+      {
+         applyStyle(palette.pressed_fill, palette.pressed_outline);
+      }
+      return;
+   }
+
+   if (m_pressing)
+   {
+      applyStyle(palette.pressing_fill, palette.pressing_outline);
+   }
+   else if (m_hovered)
+   {
+      applyStyle(palette.hover_fill, palette.hover_outline);
+   }
+   else
+   {
+      applyStyle(palette.fill, palette.outline);
+   }
 }
 
 void Clickable::applyStyle(const sf::Color& fill, const sf::Color& outline)

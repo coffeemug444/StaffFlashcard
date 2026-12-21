@@ -2,6 +2,8 @@
 
 #include "music/glyphs.hpp"
 #include "ui/font.hpp"
+#include "ui/text.hpp"
+#include "ui/theme.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -19,34 +21,38 @@ constexpr int MAX_STAFF_POSITION = 21;
 
 } // namespace
 
-Staff::Staff(float height)
-   : m_height{height}
+Staff::Staff(sf::Vector2f view_size, float staff_height)
+   : m_view_size{view_size}
+   , m_height{staff_height}
    , m_y1{m_height * 0.05f}
    , m_note_height{m_height * 0.167f}
-   , m_set_name{ui::font()}
-   , m_cleff{ui::font(), std::wstring{glyphs::CLEF}, static_cast<unsigned>(height)}
-   , m_lines{ui::font(), std::wstring(2, glyphs::STAFF), static_cast<unsigned>(height)}
+   , m_set_name{ui::makeText("", 20, sf::Color{125, 205, 255}, true)}
+   , m_hint{ui::makeText(
+        "Play the note shown on the staff", 12, theme::TEXT_MUTED)}
+   , m_hint_secondary{ui::makeText(
+        "Backspace: change setup", 12, theme::TEXT_MUTED)}
+   , m_cleff{ui::font(), std::wstring{glyphs::CLEF}, static_cast<unsigned>(staff_height)}
+   , m_lines{ui::font(), std::wstring(2, glyphs::STAFF), static_cast<unsigned>(staff_height)}
    , m_extended_down_1_staff{
-        ui::font(), std::wstring{glyphs::STAFF_SINGLE}, static_cast<unsigned>(height)}
+        ui::font(), std::wstring{glyphs::STAFF_SINGLE}, static_cast<unsigned>(staff_height)}
    , m_extended_down_2_staff{
-        ui::font(), std::wstring{glyphs::STAFF_DOUBLE}, static_cast<unsigned>(height)}
+        ui::font(), std::wstring{glyphs::STAFF_DOUBLE}, static_cast<unsigned>(staff_height)}
    , m_extended_down_3_staff{
-        ui::font(), std::wstring{glyphs::STAFF_TRIPLE}, static_cast<unsigned>(height)}
+        ui::font(), std::wstring{glyphs::STAFF_TRIPLE}, static_cast<unsigned>(staff_height)}
    , m_extended_up_1_staff{
-        ui::font(), std::wstring{glyphs::STAFF_SINGLE}, static_cast<unsigned>(height)}
+        ui::font(), std::wstring{glyphs::STAFF_SINGLE}, static_cast<unsigned>(staff_height)}
    , m_extended_up_2_staff{
-        ui::font(), std::wstring{glyphs::STAFF_DOUBLE}, static_cast<unsigned>(height)}
+        ui::font(), std::wstring{glyphs::STAFF_DOUBLE}, static_cast<unsigned>(staff_height)}
    , m_extended_up_3_staff{
-        ui::font(), std::wstring{glyphs::STAFF_TRIPLE}, static_cast<unsigned>(height)}
-   , m_note{ui::font(), std::wstring{' '} + glyphs::WHOLE_NOTE, static_cast<unsigned>(height)}
-   , m_modifier{ui::font(), std::wstring{' '}, static_cast<unsigned>(height * 0.8f)}
+        ui::font(), std::wstring{glyphs::STAFF_TRIPLE}, static_cast<unsigned>(staff_height)}
+   , m_note{ui::font(), std::wstring{' '} + glyphs::WHOLE_NOTE, static_cast<unsigned>(staff_height)}
+   , m_modifier{ui::font(), std::wstring{' '}, static_cast<unsigned>(staff_height * 0.8f)}
 {
-   m_cleff.setPosition({height * 0.8f, HEIGHT_OFFSET + (height * 0.35f)});
-   m_lines.setPosition({0.f, HEIGHT_OFFSET + (height * 0.35f)});
+   m_cleff.setPosition({staff_height * 0.8f, HEIGHT_OFFSET + (staff_height * 0.35f)});
+   m_lines.setPosition({0.f, HEIGHT_OFFSET + (staff_height * 0.35f)});
 
    const sf::Color staff_color{95, 130, 235};
    const sf::Color ledger_color{70, 100, 190};
-   m_set_name.setFillColor(sf::Color{125, 205, 255});
    m_cleff.setFillColor(staff_color);
    m_lines.setFillColor(staff_color);
    m_note.setFillColor(sf::Color{255, 215, 90});
@@ -58,19 +64,23 @@ Staff::Staff(float height)
    m_extended_up_2_staff.setFillColor(ledger_color);
    m_extended_up_3_staff.setFillColor(ledger_color);
 
-   m_extended_down_1_staff.setPosition({height * 0.5f, HEIGHT_OFFSET + (height * 1.185f)});
+   m_extended_down_1_staff.setPosition({staff_height * 0.5f, HEIGHT_OFFSET + (staff_height * 1.185f)});
    m_extended_down_1_staff.setScale({0.8f, 1.0f});
-   m_extended_down_2_staff.setPosition({height * 0.5f, HEIGHT_OFFSET + (height * 1.185f)});
+   m_extended_down_2_staff.setPosition({staff_height * 0.5f, HEIGHT_OFFSET + (staff_height * 1.185f)});
    m_extended_down_2_staff.setScale({0.8f, 1.0f});
-   m_extended_down_3_staff.setPosition({height * 0.5f, HEIGHT_OFFSET + (height * 1.185f)});
+   m_extended_down_3_staff.setPosition({staff_height * 0.5f, HEIGHT_OFFSET + (staff_height * 1.185f)});
    m_extended_down_3_staff.setScale({0.8f, 1.0f});
 
-   m_extended_up_1_staff.setPosition({height * 0.5f, HEIGHT_OFFSET + (height * 0.170f)});
+   m_extended_up_1_staff.setPosition({staff_height * 0.5f, HEIGHT_OFFSET + (staff_height * 0.170f)});
    m_extended_up_1_staff.setScale({0.8f, 1.0f});
-   m_extended_up_2_staff.setPosition({height * 0.5f, HEIGHT_OFFSET + (height * 0.005f)});
+   m_extended_up_2_staff.setPosition({staff_height * 0.5f, HEIGHT_OFFSET + (staff_height * 0.005f)});
    m_extended_up_2_staff.setScale({0.8f, 1.0f});
-   m_extended_up_3_staff.setPosition({height * 0.5f, HEIGHT_OFFSET - (height * 0.160f)});
+   m_extended_up_3_staff.setPosition({staff_height * 0.5f, HEIGHT_OFFSET - (staff_height * 0.160f)});
    m_extended_up_3_staff.setScale({0.8f, 1.0f});
+
+   const float center_x = m_view_size.x / 2.f;
+   ui::placeCentered(m_hint, center_x, 466.f);
+   ui::placeCentered(m_hint_secondary, center_x, 484.f);
 }
 
 void Staff::setNotes(const std::vector<NoteSet>& note_sets)
@@ -121,6 +131,7 @@ void Staff::setRandomNote()
    {
       const NoteSet& note_set = m_note_sets.at(note_set_distr(gen));
       m_set_name.setString(note_set.name);
+      ui::placeCentered(m_set_name, m_view_size.x / 2.f, 14.f);
 
       std::uniform_int_distribution<std::size_t> note_distr(0, note_set.notes.size() - 1);
       m_current_note = note_set.notes.at(note_distr(gen));
@@ -226,6 +237,8 @@ void Staff::drawLedgerLines(sf::RenderTarget& target) const
 void Staff::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) const
 {
    target.draw(m_set_name);
+   target.draw(m_hint);
+   target.draw(m_hint_secondary);
    target.draw(m_cleff);
    target.draw(m_lines);
    if (m_display_note)

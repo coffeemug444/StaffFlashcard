@@ -26,4 +26,7 @@ private:
    std::function<void(const std::string&)> m_pick_audio_device_callback;
    std::function<void(const sf::Vector2f&)> m_resize_callback;
    std::vector<Button> m_buttons;
+   sf::Text m_title;
+   sf::Text m_subtitle;
+   sf::Text m_empty_label;
 };
