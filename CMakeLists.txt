@@ -4,9 +4,9 @@ project(Staff_Flashcard LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-set (CMAKE_CXX_STANDARD 23)
-set (CMAKE_CXX_STANDARD_REQUIRED ON)
-set (CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
@@ -19,28 +19,24 @@ FetchContent_Declare(SFML
     SYSTEM)
 FetchContent_MakeAvailable(SFML)
 
-
 FetchContent_Declare(
     fmt
     GIT_REPOSITORY https://github.com/fmtlib/fmt.git
-    GIT_TAG        12.1.0 
+    GIT_TAG 12.1.0
     GIT_SHALLOW ON
-    EXCLUDE_FROM_ALL
-)
+    EXCLUDE_FROM_ALL)
 FetchContent_MakeAvailable(fmt)
 
-add_compile_options(-Wall -Wextra -Wpedantic -pg)
+add_executable(StaffFlashcard
+    src/main.cpp
+    src/audio/audioProcessor.cpp
+    src/audio/audioSetup.cpp
+    src/game/staff.cpp
+    src/music/types.cpp
+    src/ui/clickable.cpp
+    src/ui/staffSetup.cpp)
 
-add_executable(StaffFlashcard 
-    src/main.cpp 
-    src/button.cpp 
-    src/checkbox.cpp 
-    src/toggleButton.cpp 
-    src/audioSetup.cpp
-    src/staff.cpp 
-    src/staffSetup.cpp 
-    src/types.cpp 
-    src/audioProcessor.cpp)
+target_compile_options(StaffFlashcard PRIVATE -Wall -Wextra -Wpedantic -O3 -march=native -pg)
 
 target_link_libraries(StaffFlashcard PRIVATE SFML::Graphics SFML::Window SFML::System SFML::Audio)
 target_link_libraries(StaffFlashcard PRIVATE fmt::fmt)

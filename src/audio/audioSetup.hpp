@@ -1,16 +1,18 @@
 #pragma once
 
-#include "button.hpp"
+#include "ui/button.hpp"
 
 #include <SFML/Graphics.hpp>
+#include <functional>
+#include <string>
 #include <vector>
 
 class AudioSetup : public sf::Drawable
 {
 public:
    AudioSetup(
-      const std::function<void(const std::string&)> &pick_audio_device,
-      const std::function<void(const sf::Vector2f&)> &resize_callback);
+      const std::function<void(const std::string&)>& pick_audio_device,
+      const std::function<void(const sf::Vector2f&)>& resize_callback);
 
    void setupButtons();
 
@@ -22,6 +24,6 @@ public:
 
 private:
    std::function<void(const std::string&)> m_pick_audio_device_callback;
-   std::function<void(const sf::Vector2f&)> m_resize_callback_callback;
+   std::function<void(const sf::Vector2f&)> m_resize_callback;
    std::vector<Button> m_buttons;
 };

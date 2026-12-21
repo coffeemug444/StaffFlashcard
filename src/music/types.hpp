@@ -1,11 +1,16 @@
 #pragma once
 
-#include <utility>
-#include <vector>
+#include <array>
+#include <format>
+#include <optional>
 #include <span>
 #include <string>
-#include <format>
+#include <string_view>
+#include <utility>
+#include <vector>
 
+// Enharmonic spellings are grouped by letter, three entries per letter:
+// flat, natural, sharp. getModifier() relies on this ordering.
 enum class Note
 {
    Ab,
@@ -31,34 +36,35 @@ enum class Note
    Gs
 };
 
-
-inline std::string format_as(const Note& note) {
-   std::string_view str = [&](){
-      switch(note){
+inline std::string format_as(const Note& note)
+{
+   std::string_view str = [&]() {
+      switch (note)
+      {
       using enum Note;
       case Ab: return "Ab";
-      case  A: return "A";
+      case A: return "A";
       case As: return "A#";
       case Bb: return "Bb";
-      case  B: return "B";
+      case B: return "B";
       case Bs: return "B#";
       case Cb: return "Cb";
-      case  C: return "C";
+      case C: return "C";
       case Cs: return "C#";
       case Db: return "Db";
-      case  D: return "D";
+      case D: return "D";
       case Ds: return "D#";
       case Eb: return "Eb";
-      case  E: return "E";
+      case E: return "E";
       case Es: return "E#";
       case Fb: return "Fb";
-      case  F: return "F";
+      case F: return "F";
       case Fs: return "F#";
       case Gb: return "Gb";
-      case  G: return "G";
+      case G: return "G";
       case Gs: return "G#";
-      default: std::unreachable();
       }
+      std::unreachable();
    }();
    return std::string{str};
 }
@@ -78,21 +84,29 @@ enum class NoteModifier
    SHARP = 1,
 };
 
-struct NoteOctave {
+struct NoteOctave
+{
    Note note;
    int octave;
 
    bool operator==(const NoteOctave&) const = default;
 };
 
-struct NoteSet {
+struct NoteSet
+{
    std::vector<NoteOctave> notes;
    std::string name;
 };
 
+// Fret positions are 1-based; the displayed name for position 8 is "IIX".
+inline constexpr std::array<std::string_view, 9> FRET_POSITION_NAMES = {
+   "I", "II", "III", "IV", "V", "VI", "VII", "IIX", "IX"};
+
+std::optional<int> fretPositionFromName(std::string_view name);
+
 Note mapIndexToNote(int index);
 int toneIndex(Note note);
-int noteOctaveIndex(NoteOctave);
+int noteOctaveIndex(NoteOctave note_octave);
 int mapNoteToStaffIndex(NoteOctave note_octave);
 NoteModifier getModifier(Note note);
 

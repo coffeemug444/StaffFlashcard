@@ -17,7 +17,7 @@ Generate the build files and build the project:
 Navigate to `build/bin` and run `./StaffFlashcard` in your terminal. This will prompt you to select the microphone you wish to use, ie.
 
 ```
-$ ./main
+$ ./StaffFlashcard
 0. Rocksmith Guitar Adapter Mono
 1. Monitor of Starship/Matisse HD Audio Controller Analog Stereo
 2. Starship/Matisse HD Audio Controller Analog Stereo
