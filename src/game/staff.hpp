@@ -21,14 +21,30 @@ public:
    void cheat();
 
 private:
-   void drawCurrentNote();
-   void drawLedgerLines(sf::RenderTarget& target) const;
+   enum class Feedback
+   {
+      NONE,
+      CORRECT,
+      INCORRECT
+   };
 
+   void drawCurrentNote();
+   void drawLedgerLines(
+      sf::RenderTarget& target,
+      int staff_position,
+      std::uint8_t alpha = 255) const;
+   void drawFeedback(sf::RenderTarget& target, float intensity) const;
+   void drawGlow(sf::RenderTarget& target, float intensity) const;
+   void drawGhost(sf::RenderTarget& target, float intensity) const;
+   float feedbackIntensity() const;
+
+   void setCorrectFeedback();
+   void setIncorrectFeedback(int tone_index);
    void setRandomNote();
 
    std::vector<NoteSet> m_note_sets;
 
-   NoteOctave m_current_note;
+   NoteOctave m_current_note{Note::A, -1};
    int m_staff_position{0};
 
    sf::Vector2f m_view_size;
@@ -52,7 +68,12 @@ private:
 
    bool m_display_note{false};
 
+   Feedback m_feedback{Feedback::NONE};
+   int m_ghost_tone_index{0};
+   int m_ghost_staff_position{0};
+
    sf::Clock m_clock;
+   sf::Clock m_feedback_clock;
    int32_t m_timeout{0};
 
    int m_correct_sequential_guesses{0};

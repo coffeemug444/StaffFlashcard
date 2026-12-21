@@ -6,6 +6,7 @@
 #include "ui/theme.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <random>
@@ -18,6 +19,10 @@ constexpr int32_t TIMEOUT_MILLISECONDS = 500;
 constexpr float HEIGHT_OFFSET = 50.f;
 constexpr int CORRECT_GUESSES_TO_ADVANCE = 3;
 constexpr int MAX_STAFF_POSITION = 21;
+constexpr float FEEDBACK_HOLD_MILLISECONDS = 120.f;
+constexpr float FEEDBACK_FADE_MILLISECONDS = 220.f;
+constexpr std::uint8_t GHOST_NOTE_ALPHA = 90;
+constexpr std::uint8_t GHOST_LEDGER_ALPHA = 50;
 
 } // namespace
 
@@ -167,16 +172,61 @@ void Staff::setRandomNote()
    prev_notes.front() = m_current_note;
 
    drawCurrentNote();
+   m_feedback = Feedback::NONE;
+}
+
+void Staff::setCorrectFeedback()
+{
+   m_feedback = Feedback::CORRECT;
+   m_feedback_clock.restart();
+}
+
+void Staff::setIncorrectFeedback(int tone_index)
+{
+   const Note ghost_note = mapIndexToNote(tone_index);
+   int best_position = 0;
+   int best_distance = -1;
+   for (int octave = 0; octave <= 3; ++octave)
+   {
+      const int position = mapNoteToStaffIndex({ghost_note, octave});
+      if (position < 0 or position > MAX_STAFF_POSITION)
+      {
+         continue;
+      }
+      const int distance = position > m_staff_position
+                              ? position - m_staff_position
+                              : m_staff_position - position;
+      if (best_distance < 0 or distance < best_distance)
+      {
+         best_distance = distance;
+         best_position = position;
+      }
+   }
+
+   m_ghost_tone_index = tone_index;
+   m_ghost_staff_position = best_position;
+   m_feedback = Feedback::INCORRECT;
+   m_feedback_clock.restart();
 }
 
 void Staff::guessNote(int tone_index)
 {
+   const bool correct = tone_index == toneIndex(m_current_note.note);
+   if (correct)
+   {
+      setCorrectFeedback();
+   }
+   else
+   {
+      setIncorrectFeedback(tone_index);
+   }
+
    if (m_timeout > m_clock.getElapsedTime().asMilliseconds())
    {
       return;
    }
 
-   if (tone_index == toneIndex(m_current_note.note))
+   if (correct)
    {
       ++m_correct_sequential_guesses;
       if (m_correct_sequential_guesses >= CORRECT_GUESSES_TO_ADVANCE)
@@ -196,41 +246,170 @@ void Staff::cheat()
    guessNote(toneIndex(m_current_note.note));
 }
 
-void Staff::drawLedgerLines(sf::RenderTarget& target) const
+float Staff::feedbackIntensity() const
+{
+   if (m_feedback == Feedback::NONE)
+   {
+      return 0.f;
+   }
+
+   const float elapsed =
+      static_cast<float>(m_feedback_clock.getElapsedTime().asMilliseconds());
+   if (elapsed <= FEEDBACK_HOLD_MILLISECONDS)
+   {
+      return 1.f;
+   }
+   return std::clamp(
+      1.f - ((elapsed - FEEDBACK_HOLD_MILLISECONDS) / FEEDBACK_FADE_MILLISECONDS),
+      0.f,
+      1.f);
+}
+
+void Staff::drawGlow(sf::RenderTarget& target, float intensity) const
+{
+   struct GlowPass
+   {
+      float thickness;
+      std::uint8_t alpha;
+   };
+   constexpr std::array<GlowPass, 3> GLOW_PASSES = {{
+      {12.f, 18},
+      {7.f, 30},
+      {3.f, 55},
+   }};
+
+   sf::Text glow = m_note;
+   glow.setFillColor(sf::Color::Transparent);
+   for (const GlowPass& pass : GLOW_PASSES)
+   {
+      glow.setOutlineThickness(pass.thickness);
+      glow.setOutlineColor(sf::Color{
+         255,
+         232,
+         150,
+         static_cast<std::uint8_t>(static_cast<float>(pass.alpha) * intensity),
+      });
+      target.draw(glow);
+   }
+}
+
+void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
+{
+   const float x = m_height * 0.4f;
+   const float y =
+      HEIGHT_OFFSET + m_y1 - ((m_ghost_staff_position * m_note_height) / 2.f)
+      + (m_height * 0.8f);
+
+   const auto ghost_alpha =
+      static_cast<std::uint8_t>(static_cast<float>(GHOST_NOTE_ALPHA) * intensity);
+   const auto ledger_alpha =
+      static_cast<std::uint8_t>(static_cast<float>(GHOST_LEDGER_ALPHA) * intensity);
+
+   drawLedgerLines(target, m_ghost_staff_position, ledger_alpha);
+
+   const Note ghost_note = mapIndexToNote(m_ghost_tone_index);
+   const sf::Color ghost_color{160, 195, 255, ghost_alpha};
+
+   sf::Text ghost = m_note;
+   ghost.setPosition({x, y});
+   ghost.setFillColor(ghost_color);
+   target.draw(ghost);
+
+   switch (getModifier(ghost_note))
+   {
+   case NoteModifier::FLAT:
+   {
+      sf::Text modifier = m_modifier;
+      modifier.setString(std::wstring{glyphs::FLAT});
+      modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.25f)});
+      modifier.setFillColor(ghost_color);
+      target.draw(modifier);
+      break;
+   }
+   case NoteModifier::SHARP:
+   {
+      sf::Text modifier = m_modifier;
+      modifier.setString(std::wstring{glyphs::SHARP});
+      modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.32f)});
+      modifier.setFillColor(ghost_color);
+      target.draw(modifier);
+      break;
+   }
+   case NoteModifier::NATURAL:
+      break;
+   }
+}
+
+void Staff::drawLedgerLines(
+   sf::RenderTarget& target,
+   int staff_position,
+   std::uint8_t alpha) const
 {
    // Keep the original ledger-line visibility rules. For very low/high notes,
    // both a single and a triple ledger glyph are drawn at the shared position.
-   const bool down_3 = m_staff_position <= 1;
-   const bool down_2 = not down_3 and m_staff_position <= 3;
-   const bool down_1 = not down_2 and m_staff_position <= 5;
+   const bool down_3 = staff_position <= 1;
+   const bool down_2 = not down_3 and staff_position <= 3;
+   const bool down_1 = not down_2 and staff_position <= 5;
 
-   const bool up_3 = m_staff_position >= 21;
-   const bool up_2 = not up_3 and m_staff_position >= 19;
-   const bool up_1 = not up_2 and m_staff_position >= 17;
+   const bool up_3 = staff_position >= 21;
+   const bool up_2 = not up_3 and staff_position >= 19;
+   const bool up_1 = not up_2 and staff_position >= 17;
+
+   const auto draw = [&](const sf::Text& ledger) {
+      if (alpha == 255)
+      {
+         target.draw(ledger);
+         return;
+      }
+      sf::Text faded = ledger;
+      sf::Color color = faded.getFillColor();
+      color.a = alpha;
+      faded.setFillColor(color);
+      target.draw(faded);
+   };
 
    if (down_1)
    {
-      target.draw(m_extended_down_1_staff);
+      draw(m_extended_down_1_staff);
    }
    if (down_2)
    {
-      target.draw(m_extended_down_2_staff);
+      draw(m_extended_down_2_staff);
    }
    if (down_3)
    {
-      target.draw(m_extended_down_3_staff);
+      draw(m_extended_down_3_staff);
    }
    if (up_1)
    {
-      target.draw(m_extended_up_1_staff);
+      draw(m_extended_up_1_staff);
    }
    if (up_2)
    {
-      target.draw(m_extended_up_2_staff);
+      draw(m_extended_up_2_staff);
    }
    if (up_3)
    {
-      target.draw(m_extended_up_3_staff);
+      draw(m_extended_up_3_staff);
+   }
+}
+
+void Staff::drawFeedback(sf::RenderTarget& target, float intensity) const
+{
+   if (intensity <= 0.f)
+   {
+      return;
+   }
+   switch (m_feedback)
+   {
+   case Feedback::CORRECT:
+      drawGlow(target, intensity);
+      break;
+   case Feedback::INCORRECT:
+      drawGhost(target, intensity);
+      break;
+   case Feedback::NONE:
+      break;
    }
 }
 
@@ -243,7 +422,8 @@ void Staff::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) const
    target.draw(m_lines);
    if (m_display_note)
    {
-      drawLedgerLines(target);
+      drawLedgerLines(target, m_staff_position);
+      drawFeedback(target, feedbackIntensity());
       target.draw(m_note);
       target.draw(m_modifier);
    }

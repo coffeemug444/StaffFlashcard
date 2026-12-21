@@ -21,4 +21,4 @@ Use the Practice Setup window to choose what to practise:
 - **Fret Positions**: pick one or more fret positions, optionally including sharps and flats.
 - **Strings**: pick one or more strings, optionally including sharps and flats.
 
-Press **Start Practice** (or Enter) to begin, then play the notes as they appear on the staff. **Backspace** returns to the previous screen and **Escape** closes the window.
+Press **Start Practice** (or Enter) to begin, then play the notes as they appear on the staff. The current note glows when recognised; if a different pitch is heard, a faint ghost note appears at that position. **Backspace** returns to the previous screen and **Escape** closes the window.
