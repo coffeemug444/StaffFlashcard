@@ -36,22 +36,22 @@ Staff::Staff(sf::Vector2f view_size, float staff_height)
         "Play the note shown on the staff", 12, theme::TEXT_MUTED)}
    , m_hint_secondary{ui::makeText(
         "Backspace: change setup", 12, theme::TEXT_MUTED)}
-   , m_cleff{ui::font(), std::wstring{glyphs::CLEF}, static_cast<unsigned>(staff_height)}
-   , m_lines{ui::font(), std::wstring(2, glyphs::STAFF), static_cast<unsigned>(staff_height)}
+   , m_cleff{ui::font(), sf::String{glyphs::CLEF}, static_cast<unsigned>(staff_height)}
+   , m_lines{ui::font(), sf::String{std::u32string(2, glyphs::STAFF)}, static_cast<unsigned>(staff_height)}
    , m_extended_down_1_staff{
-        ui::font(), std::wstring{glyphs::STAFF_SINGLE}, static_cast<unsigned>(staff_height)}
+        ui::font(), sf::String{glyphs::STAFF_SINGLE}, static_cast<unsigned>(staff_height)}
    , m_extended_down_2_staff{
-        ui::font(), std::wstring{glyphs::STAFF_DOUBLE}, static_cast<unsigned>(staff_height)}
+        ui::font(), sf::String{glyphs::STAFF_DOUBLE}, static_cast<unsigned>(staff_height)}
    , m_extended_down_3_staff{
-        ui::font(), std::wstring{glyphs::STAFF_TRIPLE}, static_cast<unsigned>(staff_height)}
+        ui::font(), sf::String{glyphs::STAFF_TRIPLE}, static_cast<unsigned>(staff_height)}
    , m_extended_up_1_staff{
-        ui::font(), std::wstring{glyphs::STAFF_SINGLE}, static_cast<unsigned>(staff_height)}
+        ui::font(), sf::String{glyphs::STAFF_SINGLE}, static_cast<unsigned>(staff_height)}
    , m_extended_up_2_staff{
-        ui::font(), std::wstring{glyphs::STAFF_DOUBLE}, static_cast<unsigned>(staff_height)}
+        ui::font(), sf::String{glyphs::STAFF_DOUBLE}, static_cast<unsigned>(staff_height)}
    , m_extended_up_3_staff{
-        ui::font(), std::wstring{glyphs::STAFF_TRIPLE}, static_cast<unsigned>(staff_height)}
-   , m_note{ui::font(), std::wstring{' '} + glyphs::WHOLE_NOTE, static_cast<unsigned>(staff_height)}
-   , m_modifier{ui::font(), std::wstring{' '}, static_cast<unsigned>(staff_height * 0.8f)}
+        ui::font(), sf::String{glyphs::STAFF_TRIPLE}, static_cast<unsigned>(staff_height)}
+   , m_note{ui::font(), sf::String{' '} + sf::String{glyphs::WHOLE_NOTE}, static_cast<unsigned>(staff_height)}
+   , m_modifier{ui::font(), sf::String{' '}, static_cast<unsigned>(staff_height * 0.8f)}
 {
    m_cleff.setPosition({staff_height * 0.8f, HEIGHT_OFFSET + (staff_height * 0.35f)});
    m_lines.setPosition({0.f, HEIGHT_OFFSET + (staff_height * 0.35f)});
@@ -105,11 +105,11 @@ void Staff::drawCurrentNote()
    switch (getModifier(m_current_note.note))
    {
    case NoteModifier::FLAT:
-      m_modifier.setString(std::wstring{glyphs::FLAT});
+      m_modifier.setString(sf::String{glyphs::FLAT});
       m_modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.25f)});
       break;
    case NoteModifier::SHARP:
-      m_modifier.setString(std::wstring{glyphs::SHARP});
+      m_modifier.setString(sf::String{glyphs::SHARP});
       m_modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.32f)});
       break;
    case NoteModifier::NATURAL:
@@ -303,7 +303,7 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    case NoteModifier::FLAT:
    {
       sf::Text modifier = m_modifier;
-      modifier.setString(std::wstring{glyphs::FLAT});
+      modifier.setString(sf::String{glyphs::FLAT});
       modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.25f)});
       modifier.setFillColor(ghost_color);
       target.draw(modifier);
@@ -312,7 +312,7 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    case NoteModifier::SHARP:
    {
       sf::Text modifier = m_modifier;
-      modifier.setString(std::wstring{glyphs::SHARP});
+      modifier.setString(sf::String{glyphs::SHARP});
       modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.32f)});
       modifier.setFillColor(ghost_color);
       target.draw(modifier);

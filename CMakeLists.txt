@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 4.5)
 
 project(Staff_Flashcard LANGUAGES CXX)
 
@@ -36,7 +36,14 @@ add_executable(StaffFlashcard
     src/ui/clickable.cpp
     src/ui/staffSetup.cpp)
 
-target_compile_options(StaffFlashcard PRIVATE -Wall -Wextra -Wpedantic -O3 -march=native -pg)
+if(MSVC)
+    target_compile_options(StaffFlashcard PRIVATE /W4 /O2)
+else()
+    target_compile_options(StaffFlashcard PRIVATE -Wall -Wextra -Wpedantic -O3 -march=x86-64 -mtune=generic)
+    if(NOT WIN32)
+        target_compile_options(StaffFlashcard PRIVATE -pg)
+    endif()
+endif()
 
 target_link_libraries(StaffFlashcard PRIVATE SFML::Graphics SFML::Window SFML::System SFML::Audio)
 target_link_libraries(StaffFlashcard PRIVATE fmt::fmt)

@@ -1,5 +1,6 @@
 .vscode
 main
 build
+build-windows
 .cache
 compile_commands.json
