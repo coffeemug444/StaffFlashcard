@@ -1,0 +1,295 @@
+#include "practiceSelection.hpp"
+
+#include "bs_assert.hpp"
+#include "music/chords.hpp"
+
+#include <algorithm>
+#include <istream>
+#include <ostream>
+#include <span>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+
+constexpr std::size_t TOP_STRING_COUNT = 3;
+
+int countSelected(std::span<const bool> flags)
+{
+   return static_cast<int>(std::ranges::count(flags, true));
+}
+
+// Fret positions are numbered from 1.
+std::vector<int> selectedPositions(std::span<const bool> flags)
+{
+   std::vector<int> positions;
+   for (std::size_t i = 0; i < flags.size(); ++i)
+   {
+      if (flags[i])
+      {
+         positions.push_back(static_cast<int>(i) + 1);
+      }
+   }
+   return positions;
+}
+
+std::vector<NoteOctave> filterAccidentals(
+   const PracticeSelection& selection,
+   std::vector<NoteOctave> notes)
+{
+   std::erase_if(notes, [&](const NoteOctave& note) {
+      switch (getModifier(note.note))
+      {
+      case NoteModifier::FLAT: return not selection.flats;
+      case NoteModifier::NATURAL: return false;
+      case NoteModifier::SHARP: return not selection.sharps;
+      }
+      std::unreachable();
+   });
+   return notes;
+}
+
+std::string scaleName(Note root, const ScaleSpec& scale)
+{
+   return std::string{noteName(root)} + " " + std::string{scale.name};
+}
+
+NotePractice buildScalePractice(const PracticeSelection& selection)
+{
+   const Note root = ROOT_NOTES.at(selection.root.value());
+   const ScaleSpec& scale = SCALES.at(selection.scale.value());
+   return {.sets = {{
+      .name = scaleName(root, scale),
+      .notes = noteOctavesForKey(root, scale.key),
+      .position = std::nullopt,
+   }}};
+}
+
+NotePractice buildPositionPractice(const PracticeSelection& selection)
+{
+   NotePractice practice;
+   for (const int position : selectedPositions(selection.positions))
+   {
+      practice.sets.push_back({
+         .name = std::string{FRET_POSITION_NAMES.at(position - 1)},
+         .notes = filterAccidentals(selection, noteOctavesForPosition(position)),
+         .position = position,
+      });
+   }
+   return practice;
+}
+
+NotePractice buildStringPractice(const PracticeSelection& selection)
+{
+   NotePractice practice;
+   for (int string = 0; string < STRING_COUNT; ++string)
+   {
+      if (selection.strings.at(string))
+      {
+         practice.sets.push_back({
+            .name = std::string{STRING_NAMES.at(string)},
+            .notes = filterAccidentals(selection, noteOctavesForString(string)),
+            .position = std::nullopt,
+         });
+      }
+   }
+   return practice;
+}
+
+ChordPractice buildChordPractice(const PracticeSelection& selection)
+{
+   constexpr std::array<int, STRING_COUNT> ALL_STRINGS = {0, 1, 2, 3, 4, 5};
+   std::span<const int> strings{ALL_STRINGS};
+   if (selection.top_three_strings)
+   {
+      strings = strings.last(TOP_STRING_COUNT);
+   }
+   const std::vector<int> positions = selectedPositions(selection.chord_positions);
+
+   ChordPractice practice;
+   for (std::size_t i = 0; i < selection.chord_qualities.size(); ++i)
+   {
+      if (not selection.chord_qualities.at(i))
+      {
+         continue;
+      }
+      for (const Note root : ROOT_NOTES)
+      {
+         practice.sets.append_range(
+            generateChordSets(root, allChordQualities()[i], positions, strings));
+      }
+   }
+   return practice;
+}
+
+Freeplay buildFreeplay(const PracticeSelection& selection)
+{
+   const Note root = ROOT_NOTES.at(selection.root.value());
+   const ScaleSpec& scale = SCALES.at(selection.scale.value());
+   return {
+      .name = scaleName(root, scale),
+      .key_signature = keySignatureForKey(root, scale.key),
+   };
+}
+
+// The file has one "key value..." entry per line; lists hold selected indices.
+
+void readFlags(std::istream& line, std::span<bool> flags)
+{
+   int index = 0;
+   while (line >> index)
+   {
+      if (index >= 0 and std::cmp_less(index, flags.size()))
+      {
+         flags[static_cast<std::size_t>(index)] = true;
+      }
+   }
+}
+
+void readChoice(std::istream& line, std::size_t size, std::optional<std::size_t>& choice)
+{
+   int index = 0;
+   while (not choice.has_value() and line >> index)
+   {
+      if (index >= 0 and std::cmp_less(index, size))
+      {
+         choice = static_cast<std::size_t>(index);
+      }
+   }
+}
+
+void writeFlags(std::ostream& out, std::string_view key, std::span<const bool> flags)
+{
+   out << key;
+   for (std::size_t i = 0; i < flags.size(); ++i)
+   {
+      if (flags[i])
+      {
+         out << ' ' << i;
+      }
+   }
+   out << '\n';
+}
+
+void writeChoice(std::ostream& out, std::string_view key, std::optional<std::size_t> choice)
+{
+   out << key;
+   if (choice.has_value())
+   {
+      out << ' ' << *choice;
+   }
+   out << '\n';
+}
+
+} // namespace
+
+bool isQualityAvailable(const PracticeSelection& selection, std::size_t quality)
+{
+   const auto qualities = allChordQualities();
+   bs_assert(quality < qualities.size(), "Chord quality out of range");
+   return not selection.top_three_strings
+      or std::cmp_less_equal(chordToneCount(qualities[quality]), TOP_STRING_COUNT);
+}
+
+void removeUnavailableQualities(PracticeSelection& selection)
+{
+   for (std::size_t i = 0; i < selection.chord_qualities.size(); ++i)
+   {
+      if (not isQualityAvailable(selection, i))
+      {
+         selection.chord_qualities.at(i) = false;
+      }
+   }
+}
+
+int selectionCount(const PracticeSelection& selection)
+{
+   switch (selection.mode)
+   {
+   case PracticeMode::SCALES:
+   case PracticeMode::FREEPLAY:
+      return selection.root.has_value() and selection.scale.has_value() ? 1 : 0;
+   case PracticeMode::POSITIONS:
+      return countSelected(selection.positions);
+   case PracticeMode::STRINGS:
+      return countSelected(selection.strings);
+   case PracticeMode::CHORDS:
+      return countSelected(selection.chord_qualities)
+         * countSelected(selection.chord_positions);
+   }
+   std::unreachable();
+}
+
+std::optional<Exercise> buildExercise(const PracticeSelection& selection)
+{
+   if (selectionCount(selection) == 0)
+   {
+      return std::nullopt;
+   }
+   switch (selection.mode)
+   {
+   case PracticeMode::SCALES: return buildScalePractice(selection);
+   case PracticeMode::POSITIONS: return buildPositionPractice(selection);
+   case PracticeMode::STRINGS: return buildStringPractice(selection);
+   case PracticeMode::FREEPLAY: return buildFreeplay(selection);
+   case PracticeMode::CHORDS:
+   {
+      ChordPractice practice = buildChordPractice(selection);
+      if (practice.sets.empty())
+      {
+         return std::nullopt;
+      }
+      return practice;
+   }
+   }
+   std::unreachable();
+}
+
+PracticeSelection readSelection(std::istream& in)
+{
+   PracticeSelection selection;
+   std::string text;
+   while (std::getline(in, text))
+   {
+      std::istringstream line{text};
+      std::string key;
+      line >> key;
+      if (key == "mode")
+      {
+         std::optional<std::size_t> mode;
+         readChoice(line, PRACTICE_MODE_COUNT, mode);
+         if (mode.has_value())
+         {
+            selection.mode = static_cast<PracticeMode>(*mode);
+         }
+      }
+      else if (key == "roots") { readChoice(line, ROOT_NOTES.size(), selection.root); }
+      else if (key == "scales") { readChoice(line, SCALES.size(), selection.scale); }
+      else if (key == "positions") { readFlags(line, selection.positions); }
+      else if (key == "strings") { readFlags(line, selection.strings); }
+      else if (key == "qualities") { readFlags(line, selection.chord_qualities); }
+      else if (key == "chord_positions") { readFlags(line, selection.chord_positions); }
+      else if (key == "sharps") { line >> selection.sharps; }
+      else if (key == "flats") { line >> selection.flats; }
+      else if (key == "top_three") { line >> selection.top_three_strings; }
+   }
+   removeUnavailableQualities(selection);
+   return selection;
+}
+
+void writeSelection(std::ostream& out, const PracticeSelection& selection)
+{
+   out << "mode " << static_cast<int>(selection.mode) << '\n';
+   writeChoice(out, "roots", selection.root);
+   writeChoice(out, "scales", selection.scale);
+   writeFlags(out, "positions", selection.positions);
+   writeFlags(out, "strings", selection.strings);
+   writeFlags(out, "qualities", selection.chord_qualities);
+   writeFlags(out, "chord_positions", selection.chord_positions);
+   out << "sharps " << selection.sharps << '\n';
+   out << "flats " << selection.flats << '\n';
+   out << "top_three " << selection.top_three_strings << '\n';
+}

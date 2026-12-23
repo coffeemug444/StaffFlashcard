@@ -48,7 +48,10 @@ endif()
 # Everything that needs neither a window nor an audio device. Keep SFML out of
 # this library so that it stays testable.
 add_library(flashcard_core STATIC
+    src/audio/detectionChannel.cpp
     src/audio/noteDetector.cpp
+    src/game/practiceSelection.cpp
+    src/game/practiceSession.cpp
     src/music/chords.cpp
     src/music/fretboard.cpp
     src/music/note.cpp

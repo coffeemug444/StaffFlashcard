@@ -1,0 +1,99 @@
+#include "game/practiceSelection.hpp"
+#include "music/chords.hpp"
+
+#include <doctest/doctest.h>
+
+#include <sstream>
+
+namespace
+{
+
+PracticeSelection parse(const std::string& text)
+{
+   std::istringstream in{text};
+   return readSelection(in);
+}
+
+std::string serialise(const PracticeSelection& selection)
+{
+   std::ostringstream out;
+   writeSelection(out, selection);
+   return out.str();
+}
+
+} // namespace
+
+TEST_CASE("the saved selection format is stable")
+{
+   const std::string saved =
+      "mode 3\nroots 2\nscales 1\npositions 0 7\nstrings\nqualities 0 2\n"
+      "chord_positions 0 8\nsharps 0\nflats 1\ntop_three 1\n";
+   const PracticeSelection selection = parse(saved);
+   CHECK(selection.mode == PracticeMode::CHORDS);
+   CHECK(selection.root == 2);
+   CHECK(selection.positions.at(7));
+   CHECK(selection.flats);
+   CHECK(serialise(selection) == saved);
+}
+
+TEST_CASE("missing and malformed selections fall back to defaults")
+{
+   CHECK(parse("") == PracticeSelection{});
+   CHECK(parse("mode 9\nroots -1 99\nscales x\npositions 42\nnonsense 1\n\n")
+         == PracticeSelection{});
+}
+
+TEST_CASE("top three strings excludes seventh chords")
+{
+   PracticeSelection selection = parse("mode 3\nqualities 0 4\nchord_positions 0\ntop_three 1\n");
+   CHECK(selection.chord_qualities.at(0));
+   CHECK_FALSE(selection.chord_qualities.at(4));
+   CHECK_FALSE(isQualityAvailable(selection, 4));
+   const auto practice = std::get<ChordPractice>(buildExercise(selection).value());
+   for (const ChordSet& set : practice.sets)
+   {
+      CHECK(set.detail == "I - 3-2-1");
+   }
+}
+
+TEST_CASE("there is a flag for every chord quality")
+{
+   CHECK(PracticeSelection{}.chord_qualities.size() == allChordQualities().size());
+}
+
+TEST_CASE("exercises follow the selection")
+{
+   PracticeSelection selection;
+   for (const PracticeMode mode :
+        {PracticeMode::SCALES, PracticeMode::POSITIONS, PracticeMode::STRINGS,
+         PracticeMode::CHORDS, PracticeMode::FREEPLAY})
+   {
+      selection.mode = mode;
+      CHECK(selectionCount(selection) == 0);
+      CHECK_FALSE(buildExercise(selection).has_value());
+   }
+
+   selection.root = 3;
+   CHECK_FALSE(buildExercise(selection).has_value());
+   selection.scale = 0;
+   const auto freeplay = std::get<Freeplay>(buildExercise(selection).value());
+   CHECK(freeplay.name == "Eb major");
+   CHECK(freeplay.key_signature.positions.size() == 3);
+
+   selection.mode = PracticeMode::POSITIONS;
+   selection.positions.at(7) = true;
+   const auto naturals = std::get<NotePractice>(buildExercise(selection).value());
+   CHECK(naturals.sets.front().name == "VIII");
+   CHECK(naturals.sets.front().position == 8);
+   for (const NoteOctave& note : naturals.sets.front().notes)
+   {
+      CHECK(getModifier(note.note) == NoteModifier::NATURAL);
+   }
+   selection.sharps = true;
+   const auto with_sharps = std::get<NotePractice>(buildExercise(selection).value());
+   CHECK(with_sharps.sets.front().notes.size() > naturals.sets.front().notes.size());
+
+   selection.mode = PracticeMode::STRINGS;
+   selection.strings.fill(true);
+   CHECK(std::get<NotePractice>(buildExercise(selection).value()).sets.size() == 6);
+}

@@ -1,0 +1,32 @@
+#include "detectionChannel.hpp"
+
+#include <utility>
+
+void DetectionChannel::setTarget(std::vector<NoteOctave> notes)
+{
+   const std::lock_guard lock{m_mutex};
+   m_target.notes = std::move(notes);
+   ++m_target.generation;
+   m_detections.clear();
+}
+
+std::vector<std::vector<NoteOctave>> DetectionChannel::takeDetections()
+{
+   const std::lock_guard lock{m_mutex};
+   return std::exchange(m_detections, {});
+}
+
+DetectionChannel::Target DetectionChannel::target() const
+{
+   const std::lock_guard lock{m_mutex};
+   return m_target;
+}
+
+void DetectionChannel::addDetection(std::uint64_t generation, std::vector<NoteOctave> notes)
+{
+   const std::lock_guard lock{m_mutex};
+   if (generation == m_target.generation)
+   {
+      m_detections.push_back(std::move(notes));
+   }
+}

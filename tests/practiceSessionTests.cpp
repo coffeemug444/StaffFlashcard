@@ -1,0 +1,189 @@
+#include "audio/detectionChannel.hpp"
+#include "game/practiceSession.hpp"
+#include "music/fretboard.hpp"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <set>
+
+using namespace std::chrono_literals;
+
+namespace
+{
+
+constexpr PracticeSession::TimePoint START{};
+constexpr auto AFTER_TIMEOUT = START + 500ms;
+
+Exercise positionPractice(int position)
+{
+   return NotePractice{{{
+      .name = "position",
+      .notes = noteOctavesForPosition(position),
+      .position = position,
+   }}};
+}
+
+Exercise freeplay(Note root)
+{
+   return Freeplay{.name = "free", .key_signature = keySignatureForKey(root, Key::MAJOR)};
+}
+
+} // namespace
+
+TEST_CASE("a new note needs three consecutive correct guesses after the timeout")
+{
+   PracticeSession session{1};
+   session.start(positionPractice(1), START);
+   const std::vector<NoteOctave> target = session.target();
+   REQUIRE(target.size() == 1);
+
+   for (int i = 0; i < 5; ++i)
+   {
+      CHECK_FALSE(session.handleDetection(target, START + 499ms));
+   }
+   CHECK(session.feedback() == PracticeSession::Feedback::CORRECT);
+
+   const std::array wrong = {noteAtIndex(
+      noteOctaveIndex(target.front()) + 12, target.front().note)};
+   CHECK_FALSE(session.handleDetection(target, AFTER_TIMEOUT));
+   CHECK_FALSE(session.handleDetection(target, AFTER_TIMEOUT));
+   CHECK_FALSE(session.handleDetection(wrong, AFTER_TIMEOUT));
+   CHECK(session.feedback() == PracticeSession::Feedback::INCORRECT);
+   REQUIRE(session.ghostNotes().size() == 1);
+   CHECK(session.ghostNotes().front().note == wrong.front());
+
+   CHECK_FALSE(session.handleDetection(target, AFTER_TIMEOUT));
+   CHECK_FALSE(session.cheat(AFTER_TIMEOUT));
+   CHECK(session.handleDetection(target, AFTER_TIMEOUT));
+   CHECK(session.target() != target);
+   CHECK(session.feedback() == PracticeSession::Feedback::NONE);
+}
+
+TEST_CASE("restarting forgets the previous streak")
+{
+   PracticeSession session{1};
+   session.start(positionPractice(1), START);
+   session.cheat(AFTER_TIMEOUT);
+   session.cheat(AFTER_TIMEOUT);
+   session.start(positionPractice(1), START);
+   CHECK_FALSE(session.cheat(AFTER_TIMEOUT));
+   CHECK_FALSE(session.cheat(AFTER_TIMEOUT));
+   CHECK(session.cheat(AFTER_TIMEOUT));
+}
+
+TEST_CASE("consecutive notes differ in pitch class and fret")
+{
+   PracticeSession session{7};
+   session.start(positionPractice(3), START);
+   auto now = START;
+   std::vector<NoteOctave> history = {session.target().front()};
+   for (int i = 0; i < 500; ++i)
+   {
+      now += 500ms;
+      session.cheat(now);
+      session.cheat(now);
+      REQUIRE(session.cheat(now));
+      const NoteOctave note = session.target().front();
+      REQUIRE(toneIndex(note.note) != toneIndex(history.back().note));
+      REQUIRE(fretOfNote(note, 3) != fretOfNote(history.back(), 3));
+      for (std::size_t back = 1; back <= 3 and back <= history.size(); ++back)
+      {
+         REQUIRE(note != history.at(history.size() - back));
+      }
+      history.push_back(note);
+   }
+}
+
+TEST_CASE("the first note can be an A")
+{
+   std::set<Note> first_notes;
+   for (unsigned seed = 0; seed < 300; ++seed)
+   {
+      PracticeSession session{seed};
+      session.start(positionPractice(1), START);
+      first_notes.insert(session.target().front().note);
+   }
+   CHECK(first_notes.contains(Note::A));
+}
+
+TEST_CASE("a selection with a single target does not hang")
+{
+   PracticeSession session{1};
+   const Chord chord = {{Note::C, 1}, {Note::E, 2}, {Note::G, 2}};
+   for (const Exercise& exercise :
+        {Exercise{NotePractice{{{.name = "", .notes = {{Note::A, 0}}, .position = 1}}}},
+         Exercise{ChordPractice{{{.name = "", .detail = "", .chords = {chord}}}}}})
+   {
+      session.start(exercise, START);
+      session.cheat(AFTER_TIMEOUT);
+      session.cheat(AFTER_TIMEOUT);
+      CHECK(session.cheat(AFTER_TIMEOUT));
+   }
+}
+
+TEST_CASE("partly correct chords highlight the matching notes only")
+{
+   const Chord chord = {{Note::C, 1}, {Note::E, 2}, {Note::G, 2}};
+   PracticeSession session{1};
+   session.start(ChordPractice{{{.name = "", .detail = "", .chords = {chord}}}}, START);
+   const std::array<NoteOctave, 2> heard = {{{Note::E, 2}, {Note::Gs, 2}}};
+   session.handleDetection(heard, AFTER_TIMEOUT);
+   CHECK(session.matchedNotes() == std::vector<NoteOctave>{{Note::E, 2}});
+   CHECK(session.ghostNotes().empty());
+}
+
+TEST_CASE("freeplay shows the spelled note and ignores notes off the staff")
+{
+   PracticeSession session{1};
+   session.start(freeplay(Note::F), START);
+   CHECK(session.target().empty());
+   CHECK(session.notes().empty());
+
+   const std::array<NoteOctave, 1> a_sharp = {{{Note::As, 1}}};
+   CHECK_FALSE(session.handleDetection(a_sharp, START));
+   REQUIRE(session.notes().size() == 1);
+   CHECK(session.notes().front().note == NoteOctave{Note::Bb, 1});
+   CHECK(session.target().empty());
+
+   for (const NoteOctave off_staff : {NoteOctave{Note::D, -1}, NoteOctave{Note::G, 3}})
+   {
+      const std::array heard = {off_staff};
+      session.handleDetection(heard, START);
+      CHECK(session.notes().front().note == NoteOctave{Note::Bb, 1});
+   }
+   const std::array<NoteOctave, 1> highest = {{{Note::F, 3}}};
+   session.handleDetection(highest, START);
+   CHECK(session.notes().front().note == highest.front());
+
+   session.start(freeplay(Note::C), START);
+   CHECK(session.notes().empty());
+}
+
+TEST_CASE("feedback holds and then fades")
+{
+   PracticeSession session{1};
+   session.start(positionPractice(1), START);
+   CHECK(session.feedbackIntensity(START) == 0.f);
+   session.cheat(START);
+   CHECK(session.feedbackIntensity(START + 120ms) == 1.f);
+   CHECK(session.feedbackIntensity(START + 230ms) == doctest::Approx(0.5));
+   CHECK(session.feedbackIntensity(START + 400ms) == 0.f);
+}
+
+TEST_CASE("the detection channel drops detections for an old target")
+{
+   const std::vector<NoteOctave> note = {{Note::E, 0}};
+   DetectionChannel channel;
+   channel.setTarget(note);
+   const DetectionChannel::Target old_target = channel.target();
+   CHECK(old_target.notes == note);
+   channel.addDetection(old_target.generation, note);
+   CHECK(channel.takeDetections().size() == 1);
+   CHECK(channel.takeDetections().empty());
+
+   channel.addDetection(old_target.generation, note);
+   channel.setTarget(note);
+   channel.addDetection(old_target.generation, note);
+   CHECK(channel.takeDetections().empty());
+}

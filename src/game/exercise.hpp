@@ -1,0 +1,37 @@
+#pragma once
+
+#include "music/chords.hpp"
+#include "music/note.hpp"
+#include "music/scales.hpp"
+
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+struct NoteSet
+{
+   std::string name;
+   std::vector<NoteOctave> notes;
+   // Set when the notes come from one fret position (1-based).
+   std::optional<int> position;
+};
+
+struct NotePractice
+{
+   std::vector<NoteSet> sets;
+};
+
+struct ChordPractice
+{
+   std::vector<ChordSet> sets;
+};
+
+// Shows whatever is played, spelled for the key.
+struct Freeplay
+{
+   std::string name;
+   KeySignature key_signature;
+};
+
+using Exercise = std::variant<NotePractice, ChordPractice, Freeplay>;
