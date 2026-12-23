@@ -56,6 +56,7 @@ struct Theme
    ButtonColors disabled;
    ButtonPalette standard;
    ButtonPalette primary;
+   ButtonPalette danger;
 };
 
 // Everything looks its colours up while drawing, so a change applies at once.

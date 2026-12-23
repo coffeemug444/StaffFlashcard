@@ -10,6 +10,7 @@
 #include <format>
 #include <iterator>
 #include <optional>
+#include <cmath>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -45,9 +46,7 @@ constexpr float CHORD_POSITION_TOP = 362.f;
 constexpr sf::Vector2f TOP_THREE_POSITION{CONTENT_LEFT, 424.f};
 
 constexpr float OPTIONS_TOP = 464.f;
-constexpr float HINT_OPTION_X = 270.f;
-constexpr float SPRINT_X = 470.f;
-constexpr float READ_AHEAD_X = 690.f;
+constexpr float SPRINT_X = CONTENT_LEFT + 200.f;
 constexpr float TOOLTIP_GAP = 8.f;
 
 constexpr float FOOTER_TOP = 564.f;
@@ -71,7 +70,7 @@ constexpr std::array<ModeSpec, PRACTICE_MODE_COUNT> MODES = {{
    {"Chords", "Pick chord qualities and positions; every root is included."},
    {"Freeplay", "Pick a key; notes outside it will show accidentals."},
    {"Intervals", "Pick intervals and positions; every root is included."},
-   {"Pieces", "Pick a piece. They are MusicXML files in the pieces folder."},
+   {"Pieces", "Pick a piece, or import one from a scan or a photo."},
 }};
 
 struct SectionSpec
@@ -145,16 +144,41 @@ constexpr ButtonGroup::Layout INTERVAL_LAYOUT{
    .gap = ui::BUTTON_GAP,
    .columns = 6,
 };
-constexpr std::size_t PIECE_COLUMNS = 2;
+// One piece per row: its name, the buttons to rename and delete it, and a
+// scroll bar beside the rows.
+constexpr std::size_t PIECE_COLUMNS = 1;
 constexpr int PIECE_ROWS = 6;
-constexpr ButtonGroup::Layout PIECE_LAYOUT{
-   .center_x = CENTER_X,
-   .top = 200.f,
-   .button_size = {406.f, 34.f},
-   .gap = 6.f,
-   .columns = PIECE_COLUMNS,
-};
-constexpr std::size_t MAX_PIECE_LABEL_LENGTH = 38;
+constexpr float PIECE_LEFT = CONTENT_LEFT;
+constexpr float PIECE_TOP = 200.f;
+constexpr float PIECE_BUTTON_HEIGHT = 34.f;
+constexpr float PIECE_LABEL_INSET = 16.f;
+constexpr float PIECE_NAME_SIZE = 20.f;
+constexpr float PIECE_GAP = 6.f;
+constexpr float PIECE_ROW_STEP = PIECE_BUTTON_HEIGHT + PIECE_GAP;
+// The list ends as far from the panel's edge as it begins, with the scroll
+// bar or, if there is none, with the rows.
+constexpr float PIECE_LIST_RIGHT = PANEL_LEFT + PANEL_WIDTH - (CONTENT_LEFT - PANEL_LEFT);
+constexpr sf::FloatRect SCROLL_TRACK{
+   {PIECE_LIST_RIGHT - 8.f, PIECE_TOP},
+   {8.f, (static_cast<float>(PIECE_ROWS) * PIECE_ROW_STEP) - PIECE_GAP}};
+constexpr float SCROLL_BAR_GAP = 12.f; // between the rows and the bar
+// The buttons to rename and delete a piece are inside its row, at the right.
+constexpr sf::Vector2f PIECE_ACTION_SIZE{32.f, 26.f};
+constexpr float PIECE_ACTION_GAP = 4.f;
+constexpr float PIECE_ACTION_INSET = (PIECE_BUTTON_HEIGHT - PIECE_ACTION_SIZE.y) / 2.f;
+constexpr float PIECE_ICON_SIZE = 20.f;
+// The question about deleting takes the place of both.
+constexpr float DELETE_QUESTION_WIDTH = 88.f;
+constexpr float SCROLL_GRAB_MARGIN = 8.f; // beside the track
+constexpr float MIN_SCROLL_THUMB = 28.f;
+constexpr std::size_t MAX_PIECE_LABEL_LENGTH = 60;
+constexpr std::size_t MAX_PIECE_NAME_BYTES = 80;
+// Not allowed in a file name on one system or another.
+constexpr std::u32string_view FORBIDDEN_NAME_CHARACTERS = U"/\\:*?\"<>|";
+constexpr sf::Vector2f IMPORT_BUTTON_SIZE{110.f, 34.f};
+constexpr sf::Vector2f IMPORT_BUTTON_POSITION{
+   PANEL_LEFT + PANEL_WIDTH - 30.f - IMPORT_BUTTON_SIZE.x, OPTIONS_TOP - 4.f};
+constexpr float PIECE_RANGE_RIGHT = IMPORT_BUTTON_POSITION.x - 20.f;
 constexpr ButtonGroup::Layout CHORD_POSITION_LAYOUT = [] {
    ButtonGroup::Layout layout = POSITION_LAYOUT;
    layout.top = CHORD_POSITION_TOP;
@@ -212,6 +236,34 @@ int maxPieceScroll(std::size_t pieces)
 {
    const int rows = static_cast<int>((pieces + PIECE_COLUMNS - 1) / PIECE_COLUMNS);
    return std::max(rows - PIECE_ROWS, 0);
+}
+
+// How wide the rows are for this many pieces: up to the scroll bar, if they
+// need one.
+float pieceRowWidth(std::size_t pieces)
+{
+   const float right = maxPieceScroll(pieces) > 0
+      ? SCROLL_TRACK.position.x - SCROLL_BAR_GAP : PIECE_LIST_RIGHT;
+   return right - PIECE_LEFT;
+}
+
+ButtonGroup::Layout pieceLayout(std::size_t pieces)
+{
+   const float width = pieceRowWidth(pieces);
+   return {
+      .center_x = PIECE_LEFT + (width / 2.f),
+      .top = PIECE_TOP,
+      .button_size = {width, PIECE_BUTTON_HEIGHT},
+      .gap = PIECE_GAP,
+      .columns = PIECE_COLUMNS,
+   };
+}
+
+// Where the first of the two buttons inside a row begins.
+float pieceActionsLeft(std::size_t pieces)
+{
+   return PIECE_LEFT + pieceRowWidth(pieces) - PIECE_ACTION_INSET - (2.f * PIECE_ACTION_SIZE.x)
+      - PIECE_ACTION_GAP;
 }
 
 const ModeSpec& specFor(PracticeMode mode)
@@ -280,14 +332,14 @@ StaffSetup::StaffSetup(
         ButtonGroup::Choice::MULTIPLE}
    , m_interval_positions{
         labelsOf(FRET_POSITION_NAMES), CHORD_POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
-   , m_pieces{{}, PIECE_LAYOUT, ButtonGroup::Choice::SINGLE}
+   , m_pieces{{}, pieceLayout(0), ButtonGroup::Choice::SINGLE}
+   , m_import_button{
+        "Import", [this] { m_callbacks.import_piece(); }, IMPORT_BUTTON_SIZE}
    , m_sharps{"Sharps"}
    , m_flats{"Flats"}
    , m_top_three_strings{"Top 3 strings only"}
-   , m_smart{"Smart practice"}
    , m_hint_option{"Fretboard hint"}
    , m_sprint{"60-second sprint"}
-   , m_read_ahead{"Read ahead"}
    , m_back_button{
         "Back", [this] { m_callbacks.back(); }, {BACK_BUTTON_WIDTH, ui::BUTTON_HEIGHT}}
    , m_start_button{
@@ -313,13 +365,11 @@ StaffSetup::StaffSetup(
    m_sharps.setPosition({SHARPS_X, CHECKBOX_TOP});
    m_flats.setPosition({FLATS_X, CHECKBOX_TOP});
    m_top_three_strings.setPosition(TOP_THREE_POSITION);
-   m_smart.setPosition({CONTENT_LEFT, OPTIONS_TOP});
-   m_smart.setChecked(options.smart);
+   m_import_button.setPosition(IMPORT_BUTTON_POSITION);
+   m_hint_option.setPosition({CONTENT_LEFT, OPTIONS_TOP});
    m_hint_option.setChecked(options.fretboard_hint);
    m_sprint.setPosition({SPRINT_X, OPTIONS_TOP});
    m_sprint.setChecked(options.sprint);
-   m_read_ahead.setPosition({READ_AHEAD_X, OPTIONS_TOP});
-   m_read_ahead.setChecked(options.read_ahead);
    m_back_button.setPosition({PANEL_LEFT, FOOTER_TOP});
    m_start_button.setPosition({
       PANEL_LEFT + PANEL_WIDTH - START_BUTTON_WIDTH,
@@ -335,30 +385,28 @@ StaffSetup::StaffSetup(
    };
    page(PracticeMode::FREEPLAY) = key_page;
    key_page.widgets.append_range(
-      std::array<Interactive*, 4>{&m_smart, &m_hint_option, &m_sprint, &m_read_ahead});
+      std::array<Interactive*, 2>{&m_hint_option, &m_sprint});
    page(PracticeMode::SCALES) = key_page;
    page(PracticeMode::POSITIONS) = {
-      .widgets = {&m_positions, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_sprint,
-                  &m_read_ahead},
+      .widgets = {&m_positions, &m_sharps, &m_flats, &m_hint_option, &m_sprint},
       .labels = {&m_position_label, &m_accidentals_label},
    };
    page(PracticeMode::STRINGS) = {
-      .widgets = {&m_strings, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_sprint,
-                  &m_read_ahead},
+      .widgets = {&m_strings, &m_sharps, &m_flats, &m_hint_option, &m_sprint},
       .labels = {&m_string_label, &m_accidentals_label},
    };
    page(PracticeMode::CHORDS) = {
-      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings, &m_smart,
+      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings,
                   &m_hint_option, &m_sprint},
       .labels = {&m_chord_quality_label, &m_chord_position_label},
    };
 
    page(PracticeMode::INTERVALS) = {
-      .widgets = {&m_intervals, &m_interval_positions, &m_smart, &m_hint_option, &m_sprint},
+      .widgets = {&m_intervals, &m_interval_positions, &m_hint_option, &m_sprint},
       .labels = {&m_interval_label, &m_chord_position_label},
    };
    page(PracticeMode::PIECE) = {
-      .widgets = {&m_pieces, &m_hint_option},
+      .widgets = {&m_pieces, &m_hint_option, &m_import_button},
       .labels = {&m_piece_range},
    };
 
@@ -369,7 +417,7 @@ StaffSetup::StaffSetup(
 void StaffSetup::setPieces(std::vector<std::string> files)
 {
    m_piece_files = std::move(files);
-   m_piece_error.clear();
+   m_piece_message.clear();
    const auto chosen = std::ranges::find(m_piece_files, m_selection.piece);
    if (chosen == m_piece_files.end())
    {
@@ -385,6 +433,33 @@ void StaffSetup::setPieces(std::vector<std::string> files)
    listPieces();
 }
 
+void StaffSetup::choosePiece(const std::string& file, std::string message)
+{
+   if (std::ranges::contains(m_piece_files, file))
+   {
+      m_selection.piece = file;
+      setPieces(m_piece_files); // brings it into view
+      m_callbacks.selection_changed(m_selection);
+   }
+   showPieceMessage(std::move(message));
+}
+
+void StaffSetup::showPieceMessage(std::string message)
+{
+   m_piece_message = std::move(message);
+   updateWidgets();
+}
+
+void StaffSetup::setImportProgress(const std::optional<std::string>& progress)
+{
+   if (progress != m_import_progress)
+   {
+      m_import_progress = progress;
+      m_import_button.setEnabled(not progress.has_value());
+      updateWidgets();
+   }
+}
+
 void StaffSetup::scrollPieces(int rows)
 {
    if (m_selection.mode != PracticeMode::PIECE)
@@ -398,27 +473,264 @@ void StaffSetup::scrollPieces(int rows)
 void StaffSetup::listPieces()
 {
    m_piece_scroll = std::clamp(m_piece_scroll, 0, maxPieceScroll(m_piece_files.size()));
-   std::vector<std::string> labels;
-   for (const std::string& file :
-        m_piece_files | std::views::drop(firstListedPiece())
-           | std::views::take(PIECE_ROWS * PIECE_COLUMNS))
+   // The names are drawn over the buttons, at their left.
+   const std::size_t listed = std::min<std::size_t>(
+      m_piece_files.size() - std::min(m_piece_files.size(), firstListedPiece()), PIECE_ROWS);
+   const std::vector<std::string> labels(listed);
+   m_pieces = ButtonGroup{labels, pieceLayout(m_piece_files.size()), ButtonGroup::Choice::SINGLE};
+
+   m_piece_actions.clear();
+   m_piece_icons.clear();
+   for (std::size_t row = 0; row < listed; ++row)
    {
-      labels.push_back(pieceLabel(file));
+      const std::string& file = m_piece_files.at(firstListedPiece() + row);
+      const float top = PIECE_TOP + (static_cast<float>(row) * PIECE_ROW_STEP) + PIECE_ACTION_INSET;
+      const auto add = [&](PieceAction::Kind kind, PieceIcon icon, float left, float width) {
+         const bool question = icon == PieceIcon::QUESTION;
+         Button& button = m_piece_actions.emplace_back(
+            question ? "Delete?" : "",
+            [this, kind, file] { m_pending_action = PieceAction{.kind = kind, .file = file}; },
+            sf::Vector2f{width, PIECE_ACTION_SIZE.y},
+            question ? ui::ButtonStyle::DANGER
+               : icon == PieceIcon::TICK ? ui::ButtonStyle::PRIMARY
+               : ui::ButtonStyle::STANDARD);
+         button.setPosition({left, top});
+         m_piece_icons.push_back(icon);
+      };
+      using Kind = PieceAction::Kind;
+      const float actions_left = pieceActionsLeft(m_piece_files.size());
+      const float second = actions_left + PIECE_ACTION_SIZE.x + PIECE_ACTION_GAP;
+      if (m_renaming == file)
+      {
+         add(Kind::SAVE, PieceIcon::TICK, actions_left, PIECE_ACTION_SIZE.x);
+         add(Kind::CANCEL, PieceIcon::CROSS, second, PIECE_ACTION_SIZE.x);
+      }
+      else if (m_confirming_delete == file)
+      {
+         // Deleting asks once more.
+         add(
+            Kind::DELETE,
+            PieceIcon::QUESTION,
+            second + PIECE_ACTION_SIZE.x - DELETE_QUESTION_WIDTH,
+            DELETE_QUESTION_WIDTH);
+      }
+      else
+      {
+         add(Kind::RENAME, PieceIcon::PENCIL, actions_left, PIECE_ACTION_SIZE.x);
+         add(Kind::DELETE, PieceIcon::BIN, second, PIECE_ACTION_SIZE.x);
+      }
    }
-   m_pieces = ButtonGroup{labels, PIECE_LAYOUT, ButtonGroup::Choice::SINGLE};
 
    const std::size_t first = firstListedPiece();
    m_piece_range.setString(
       maxPieceScroll(m_piece_files.size()) == 0
          ? std::string{}
          : std::format(
-              "{}-{} of {}  -  scroll for more",
+              "{}-{} of {}",
               first + 1,
-              first + labels.size(),
+              first + listed,
               m_piece_files.size()));
    m_piece_range.placeLeftMiddle(
-      PANEL_LEFT + PANEL_WIDTH - 30.f - m_piece_range.width(), OPTIONS_TOP + 13.f);
+      PIECE_RANGE_RIGHT - m_piece_range.width(), OPTIONS_TOP + 13.f);
    updateWidgets();
+}
+
+void StaffSetup::runPieceAction(const PieceAction& action)
+{
+   switch (action.kind)
+   {
+   case PieceAction::Kind::RENAME:
+      m_confirming_delete.reset();
+      m_renaming = action.file;
+      m_new_name = action.file.substr(0, action.file.rfind('.'));
+      listPieces();
+      break;
+   case PieceAction::Kind::SAVE: finishEditing(true); break;
+   case PieceAction::Kind::CANCEL: finishEditing(false); break;
+   case PieceAction::Kind::DELETE:
+      if (m_confirming_delete == action.file)
+      {
+         deletePiece(action.file);
+      }
+      else
+      {
+         m_renaming.reset();
+         m_confirming_delete = action.file;
+         listPieces();
+      }
+      break;
+   }
+}
+
+void StaffSetup::deletePiece(const std::string& file)
+{
+   m_confirming_delete.reset();
+   if (const std::optional<std::string> error = m_callbacks.delete_piece(file))
+   {
+      m_piece_message = *error;
+      listPieces();
+      return;
+   }
+   std::erase(m_piece_files, file);
+   m_piece_message = "Deleted " + pieceLabel(file) + ".";
+   if (m_selection.piece == file)
+   {
+      m_selection.piece.clear();
+      m_callbacks.selection_changed(m_selection);
+   }
+   listPieces();
+}
+
+void StaffSetup::textEntered(char32_t character)
+{
+   if (not m_renaming.has_value() or character < U' ' or character == 0x7F
+       or FORBIDDEN_NAME_CHARACTERS.contains(character))
+   {
+      return;
+   }
+   const auto bytes = sf::String{character}.toUtf8();
+   if (m_new_name.size() + bytes.size() <= MAX_PIECE_NAME_BYTES)
+   {
+      m_new_name.append(bytes.begin(), bytes.end());
+   }
+}
+
+void StaffSetup::eraseCharacter()
+{
+   // A whole UTF-8 character.
+   while (not m_new_name.empty())
+   {
+      const auto byte = static_cast<unsigned char>(m_new_name.back());
+      m_new_name.pop_back();
+      if ((byte & 0xC0) != 0x80)
+      {
+         break;
+      }
+   }
+}
+
+void StaffSetup::finishEditing(bool save)
+{
+   if (not m_renaming.has_value())
+   {
+      return;
+   }
+   const std::string file = *m_renaming;
+   const std::size_t first = m_new_name.find_first_not_of(' ');
+   const std::string name = first == std::string::npos
+      ? std::string{}
+      : m_new_name.substr(first, m_new_name.find_last_not_of(' ') - first + 1);
+   if (save and name != file.substr(0, file.rfind('.')))
+   {
+      const std::expected<std::string, std::string> renamed = m_callbacks.rename_piece(file, name);
+      if (not renamed.has_value())
+      {
+         // The name stays open, to be changed.
+         m_piece_message = renamed.error();
+         updateWidgets();
+         return;
+      }
+      std::ranges::replace(m_piece_files, file, *renamed);
+      std::ranges::sort(m_piece_files);
+      m_piece_message = "Renamed to " + pieceLabel(*renamed) + ".";
+      if (m_selection.piece == file)
+      {
+         m_selection.piece = *renamed;
+         m_callbacks.selection_changed(m_selection);
+      }
+      // Keep it in view at its new place.
+      const int row = static_cast<int>(std::ranges::find(m_piece_files, *renamed) - m_piece_files.begin());
+      m_piece_scroll = std::clamp(m_piece_scroll, row - PIECE_ROWS + 1, row);
+   }
+   m_renaming.reset();
+   listPieces();
+}
+
+void StaffSetup::dragScrollBar(float y)
+{
+   const int most = maxPieceScroll(m_piece_files.size());
+   const float thumb = std::max(
+      SCROLL_TRACK.size.y * static_cast<float>(PIECE_ROWS) / static_cast<float>(PIECE_ROWS + most),
+      MIN_SCROLL_THUMB);
+   const float share = (y - SCROLL_TRACK.position.y - (thumb / 2.f)) / (SCROLL_TRACK.size.y - thumb);
+   const int row = std::clamp(static_cast<int>(std::round(share * static_cast<float>(most))), 0, most);
+   if (row != m_piece_scroll)
+   {
+      m_piece_scroll = row;
+      listPieces();
+   }
+}
+
+void StaffSetup::drawPieceList(sf::RenderTarget& target, sf::RenderStates states) const
+{
+   const theme::Theme& theme = theme::current();
+   const auto row_box = [this](std::size_t row) {
+      return sf::FloatRect{
+         {PIECE_LEFT, PIECE_TOP + (static_cast<float>(row) * PIECE_ROW_STEP)},
+         {pieceRowWidth(m_piece_files.size()), PIECE_BUTTON_HEIGHT}};
+   };
+   const std::size_t listed = std::min<std::size_t>(
+      m_piece_files.size() - std::min(m_piece_files.size(), firstListedPiece()), PIECE_ROWS);
+   for (std::size_t row = 0; row < listed; ++row)
+   {
+      ui::Label name{
+         pieceLabel(m_piece_files.at(firstListedPiece() + row)),
+         PIECE_NAME_SIZE,
+         &theme::Theme::text_primary};
+      name.placeLeftMiddle(PIECE_LEFT + PIECE_LABEL_INSET, row_box(row).getCenter().y);
+      target.draw(name, states);
+   }
+   for (std::size_t i = 0; i < m_piece_actions.size(); ++i)
+   {
+      const Button& button = m_piece_actions.at(i);
+      target.draw(button, states);
+      const sf::FloatRect area = button.bounds();
+      const sf::FloatRect box{
+         area.getCenter() - sf::Vector2f{PIECE_ICON_SIZE, PIECE_ICON_SIZE} / 2.f,
+         {PIECE_ICON_SIZE, PIECE_ICON_SIZE}};
+      const sf::Color color = theme.text_primary;
+      switch (m_piece_icons.at(i))
+      {
+      case PieceIcon::PENCIL: ui::drawPencil(target, box, color); break;
+      case PieceIcon::BIN: ui::drawBin(target, box, color); break;
+      case PieceIcon::TICK: ui::drawTick(target, box, color); break;
+      case PieceIcon::CROSS: ui::drawCross(target, box, color); break;
+      case PieceIcon::QUESTION: break; // it has a text
+      }
+   }
+
+   if (const int most = maxPieceScroll(m_piece_files.size()); most > 0)
+   {
+      const float radius = SCROLL_TRACK.size.x / 2.f;
+      ui::drawRoundedRect(target, SCROLL_TRACK, theme.panel_outline, sf::Color::Transparent, radius);
+      const float thumb = std::max(
+         SCROLL_TRACK.size.y * static_cast<float>(PIECE_ROWS) / static_cast<float>(PIECE_ROWS + most),
+         MIN_SCROLL_THUMB);
+      const float top = SCROLL_TRACK.position.y
+         + ((SCROLL_TRACK.size.y - thumb) * static_cast<float>(m_piece_scroll) / static_cast<float>(most));
+      ui::drawRoundedRect(
+         target,
+         {{SCROLL_TRACK.position.x, top}, {SCROLL_TRACK.size.x, thumb}},
+         m_dragging_scroll_bar ? theme.text_secondary : theme.text_muted,
+         sf::Color::Transparent,
+         radius);
+   }
+
+   // The name that is being typed, in place of the piece's button.
+   const auto renamed = m_renaming.has_value()
+      ? std::ranges::find(m_piece_files, *m_renaming) : m_piece_files.end();
+   const std::size_t index = static_cast<std::size_t>(renamed - m_piece_files.begin());
+   if (renamed != m_piece_files.end() and index >= firstListedPiece()
+       and index < firstListedPiece() + PIECE_ROWS)
+   {
+      // Up to the buttons that save and cancel.
+      sf::FloatRect box = row_box(index - firstListedPiece());
+      box.size.x = pieceActionsLeft(m_piece_files.size()) - PIECE_ACTION_GAP - PIECE_LEFT;
+      ui::drawRoundedRect(target, box, theme.background, theme.glow);
+      ui::Label name{m_new_name + "|", PIECE_NAME_SIZE, &theme::Theme::text_primary};
+      name.placeLeftMiddle(box.position.x + PIECE_LABEL_INSET, box.getCenter().y);
+      target.draw(name, states);
+   }
 }
 
 std::size_t StaffSetup::firstListedPiece() const
@@ -449,7 +761,7 @@ void StaffSetup::activate()
       }
       else
       {
-         m_piece_error = piece.error();
+         m_piece_message = piece.error();
          updateWidgets();
       }
       return;
@@ -484,8 +796,10 @@ void StaffSetup::changeMode(PracticeMode mode)
       return;
    }
    setMode(m_selection, mode);
-   m_piece_error.clear();
-   updateWidgets();
+   m_piece_message.clear();
+   m_renaming.reset();
+   m_confirming_delete.reset();
+   listPieces();
    m_callbacks.selection_changed(m_selection);
 }
 
@@ -537,9 +851,6 @@ void StaffSetup::updateWidgets()
    m_title.placeLeft(PANEL_LEFT, TITLE_TOP);
    m_subtitle.setString(spec.subtitle);
    m_subtitle.placeLeft(PANEL_LEFT, SUBTITLE_TOP);
-   // The only option of a piece.
-   m_hint_option.setPosition(
-      {m_selection.mode == PracticeMode::PIECE ? CONTENT_LEFT : HINT_OPTION_X, OPTIONS_TOP});
    m_roots.select(m_selection.root);
    m_scales.select(m_selection.scale);
    m_positions.setFlags(m_selection.positions);
@@ -572,13 +883,17 @@ std::optional<std::string> StaffSetup::pieceStatus() const
    {
       return std::nullopt;
    }
-   if (not m_piece_error.empty())
+   if (m_import_progress.has_value())
    {
-      return m_piece_error;
+      return m_import_progress;
+   }
+   if (not m_piece_message.empty())
+   {
+      return m_piece_message;
    }
    if (m_piece_files.empty())
    {
-      return "Put MusicXML files for guitar in the pieces folder.";
+      return "Import a scan or a photo, or put MusicXML files in the pieces folder.";
    }
    return std::nullopt;
 }
@@ -599,36 +914,77 @@ void StaffSetup::forEachWidget(void (Interactive::*handler)(sf::Vector2f), sf::V
    {
       (widget->*handler)(pos);
    }
+   if (m_selection.mode == PracticeMode::PIECE)
+   {
+      for (Button& button : m_piece_actions)
+      {
+         (button.*handler)(pos);
+      }
+   }
 }
 
 void StaffSetup::mouseMoved(sf::Vector2f pos)
 {
    forEachWidget(&Interactive::mouseMoved, pos);
+   if (m_dragging_scroll_bar)
+   {
+      dragScrollBar(pos.y);
+   }
 }
 
 void StaffSetup::mouseDown(sf::Vector2f pos)
 {
    forEachWidget(&Interactive::mouseDown, pos);
+   const sf::FloatRect grab{
+      SCROLL_TRACK.position - sf::Vector2f{SCROLL_GRAB_MARGIN, 0.f},
+      SCROLL_TRACK.size + sf::Vector2f{2.f * SCROLL_GRAB_MARGIN, 0.f}};
+   if (m_selection.mode == PracticeMode::PIECE and grab.contains(pos)
+       and maxPieceScroll(m_piece_files.size()) > 0)
+   {
+      m_dragging_scroll_bar = true;
+      dragScrollBar(pos.y);
+   }
 }
 
 void StaffSetup::mouseUp(sf::Vector2f pos)
 {
    forEachWidget(&Interactive::mouseUp, pos);
+   m_dragging_scroll_bar = false;
+   // A button inside a row was clicked, not the row beneath it.
+   if (m_pending_action.has_value())
+   {
+      updateWidgets();
+   }
 
    PracticeSelection selection = readWidgets();
    removeUnavailableQualities(selection);
    if (selection != m_selection)
    {
       m_selection = selection;
-      m_piece_error.clear();
+      m_piece_message.clear();
       updateWidgets();
       m_callbacks.selection_changed(m_selection);
    }
+   // The buttons beside the pieces are replaced by what they do, so that is
+   // done here, after the click. Any other click takes back a question
+   // about deleting.
+   if (const std::optional<PieceAction> action = std::exchange(m_pending_action, std::nullopt))
+   {
+      runPieceAction(*action);
+   }
+   else if (m_confirming_delete.has_value())
+   {
+      m_confirming_delete.reset();
+      listPieces();
+   }
+   if (m_selection.mode != PracticeMode::PIECE and m_renaming.has_value())
+   {
+      m_renaming.reset();
+      listPieces();
+   }
    const PracticeOptions options{
-      .smart = m_smart.checked(),
       .sprint = m_sprint.checked(),
       .fretboard_hint = m_hint_option.checked(),
-      .read_ahead = m_read_ahead.checked(),
    };
    if (options != m_options)
    {
@@ -660,6 +1016,10 @@ void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates states) const
    {
       target.draw(*widget, states);
    }
+   if (m_selection.mode == PracticeMode::PIECE)
+   {
+      drawPieceList(target, states);
+   }
    drawOptionTooltip(target);
 }
 
@@ -670,12 +1030,10 @@ void StaffSetup::drawOptionTooltip(sf::RenderTarget& target) const
       const Checkbox* option;
       std::string_view text;
    };
-   const std::array<Tooltip, 5> tooltips = {{
+   const std::array<Tooltip, 3> tooltips = {{
       {&m_top_three_strings, "Only chords on the G, B and high e strings. Leaves out 7th chords."},
-      {&m_smart, "The notes and chords you are slowest at come up more often."},
       {&m_hint_option, "Shows where to play on the fretboard if you are stuck for 5 seconds."},
       {&m_sprint, "Answer as many as you can in a minute, without hints. Keeps your best score."},
-      {&m_read_ahead, "Shows the next three notes as well, so you can read ahead while you play."},
    }};
    for (const Tooltip& tooltip : tooltips)
    {

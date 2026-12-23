@@ -17,8 +17,9 @@ KeySignature keySignatureForFifths(int fifths);
 //
 // Guitar music is written an octave above where it sounds. Files say so in
 // different ways, or not at all, so the octave is taken from the transposition
-// or the clef if there is one, and corrected if the notes then do not fit on
-// the guitar.
+// or the clef if there is one, and corrected if more notes fit on the guitar
+// in another octave. A few notes that still do not fit are left out, as
+// scanned scores have misread notes.
 //
 // Returns a message for the player if the file cannot be used.
 std::expected<Piece, std::string> readMusicXml(std::string_view text);

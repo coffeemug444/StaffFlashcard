@@ -47,6 +47,13 @@ constexpr Theme NIGHT{
       .checked = {{58, 130, 86}, {84, 158, 110}, NIGHT_ON_GREEN},
       .checked_hovered = {{70, 146, 98}, {100, 174, 124}, NIGHT_ON_GREEN},
    },
+   .danger = {
+      .normal = {{172, 62, 48}, {204, 96, 80}, NIGHT_CREAM},
+      .hovered = {{190, 74, 58}, {220, 112, 94}, NIGHT_CREAM},
+      .pressing = {{146, 50, 38}, {176, 78, 64}, NIGHT_CREAM},
+      .checked = {{172, 62, 48}, {204, 96, 80}, NIGHT_CREAM},
+      .checked_hovered = {{190, 74, 58}, {220, 112, 94}, NIGHT_CREAM},
+   },
 };
 
 // Cream sheet music on a walnut stand.
@@ -88,6 +95,13 @@ constexpr Theme PAPER{
       .pressing = {{36, 90, 58}, {28, 72, 46}, PAPER_CREAM},
       .checked = {{46, 110, 72}, {34, 86, 56}, PAPER_CREAM},
       .checked_hovered = {{56, 128, 84}, {34, 86, 56}, PAPER_CREAM},
+   },
+   .danger = {
+      .normal = {{170, 44, 32}, {128, 30, 22}, PAPER_CREAM},
+      .hovered = {{188, 56, 42}, {128, 30, 22}, PAPER_CREAM},
+      .pressing = {{144, 34, 24}, {108, 24, 16}, PAPER_CREAM},
+      .checked = {{170, 44, 32}, {128, 30, 22}, PAPER_CREAM},
+      .checked_hovered = {{188, 56, 42}, {128, 30, 22}, PAPER_CREAM},
    },
 };
 

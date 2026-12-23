@@ -102,6 +102,21 @@ TEST_CASE("the octave is corrected if the notes do not fit otherwise")
    CHECK(too_wide.error().contains("Bar 1"));
 }
 
+TEST_CASE("a few notes that do not fit are left out")
+{
+   // As in a scanned score with a misread note.
+   std::string notes = note("G6");
+   for (int i = 0; i < 20; ++i)
+   {
+      notes += note("A2") + note("B2");
+   }
+   const auto piece = readMusicXml(score(GUITAR_CLEF, notes));
+   REQUIRE(piece.has_value());
+   CHECK(piece->left_out == 1);
+   CHECK(piece->steps.size() == 40);
+   CHECK(piece->steps.front() == std::vector<NoteOctave>{{Note::A, 0}});
+}
+
 TEST_CASE("notes that start together form one step, across voices")
 {
    const std::string chord = note("E2", "", 2) + note("B2", "<chord/>", 2);
@@ -110,6 +125,62 @@ TEST_CASE("notes that start together form one step, across voices")
       + note("G3") + note("A3");
    CHECK(stepsOf(score(GUITAR_CLEF, chord + second_voice))
          == Steps{{{Note::E, 0}, {Note::B, 0}, {Note::G, 1}}, {{Note::A, 1}}});
+}
+
+TEST_CASE("how the notes are written is kept for showing them")
+{
+   const std::string next_bar = "</measure><measure number=\"2\">";
+   const std::string beamed = note(
+      "E2", "<type>eighth</type><stem>down</stem><voice>2</voice><beam number=\"1\">begin</beam>");
+   const std::string dotted = note("B2", "<type>quarter</type><dot/>");
+   const auto piece = readMusicXml(score(GUITAR_CLEF, beamed + dotted + next_bar + dotted));
+   REQUIRE(piece.has_value());
+   CHECK(piece->bar_starts == std::vector<std::size_t>{0, 2});
+   REQUIRE(piece->values.size() == 3);
+   const NoteValue& first = piece->values.at(0).at(0);
+   CHECK(first.halvings == 3);
+   CHECK(first.stem_up == false);
+   CHECK(first.voice == 2);
+   CHECK(first.beam == NoteValue::Beam::BEGIN);
+   CHECK(piece->values.at(1).at(0).halvings == 2);
+   CHECK(piece->values.at(1).at(0).dots == 1);
+   CHECK_FALSE(piece->values.at(1).at(0).stem_up.has_value());
+
+   // Without types the notes are shown as whole notes.
+   const auto plain = readMusicXml(score(GUITAR_CLEF, note("E2") + dotted));
+   REQUIRE(plain.has_value());
+   CHECK(plain->values.empty());
+}
+
+TEST_CASE("repeats are played out")
+{
+   const std::string next_bar = "</measure><measure number=\"2\">";
+   const auto barline = [](std::string_view content) {
+      return "<barline>" + std::string{content} + "</barline>";
+   };
+   const std::string forward = barline("<repeat direction=\"forward\"/>");
+   const std::string backward = barline("<repeat direction=\"backward\"/>");
+   const NoteOctave e{Note::E, 0};
+   const NoteOctave b{Note::B, 0};
+   const NoteOctave g{Note::G, 1};
+   const NoteOctave a{Note::A, 1};
+
+   // From the beginning, if nothing says from where.
+   CHECK(stepsOf(score(GUITAR_CLEF, note("E2") + next_bar + note("B2") + backward))
+         == Steps{{e}, {b}, {e}, {b}});
+   // Each ending in its own pass.
+   const std::string first = barline("<ending number=\"1\" type=\"start\"/>") + note("G3")
+      + barline("<ending number=\"1\" type=\"stop\"/><repeat direction=\"backward\"/>");
+   const std::string second = barline("<ending number=\"2\" type=\"start\"/>") + note("A3");
+   const std::string third_bar = "</measure><measure number=\"3\">";
+   const std::string fourth_bar = "</measure><measure number=\"4\">";
+   CHECK(stepsOf(score(
+            GUITAR_CLEF,
+            note("E2") + next_bar + forward + note("B2") + third_bar + first + fourth_bar + second))
+         == Steps{{e}, {b}, {g}, {b}, {a}});
+   // A repeat that is never closed, as in scanned scores, goes to the end.
+   CHECK(stepsOf(score(GUITAR_CLEF, note("E2") + next_bar + forward + note("B2")))
+         == Steps{{e}, {b}, {b}});
 }
 
 TEST_CASE("ties, grace notes, unisons and other staves add nothing to play")

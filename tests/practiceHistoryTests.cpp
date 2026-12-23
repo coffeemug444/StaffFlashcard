@@ -172,20 +172,20 @@ TEST_CASE("a wrong note that is clearly played counts as a mistake")
    CHECK_FALSE(session.answers().back().mistake);
 }
 
-TEST_CASE("smart practice asks for slow notes more often without repeating them")
+TEST_CASE("practice asks for slow notes more often without repeating them")
 {
    const std::vector<NoteOctave> notes = {
       {Note::E, 0}, {Note::F, 0}, {Note::G, 0}, {Note::A, 0},
       {Note::B, 0}, {Note::C, 0}, {Note::D, 0}, {Note::Fs, 0}};
-   const auto count_slow = [&](bool smart) {
+   const auto count_a = [&](bool a_is_slow) {
       PracticeHistory history;
       for (const NoteOctave& note : notes)
       {
-         history.recordAnswer(pitchName(note), note.note == Note::A ? 10.f : 1.f);
+         history.recordAnswer(pitchName(note), a_is_slow and note.note == Note::A ? 10.f : 1.f);
       }
       PracticeSession session{1, history};
       PracticeSession::TimePoint now{};
-      session.start(NotePractice{{{.name = "", .notes = notes}}}, now, {.smart = smart});
+      session.start(NotePractice{{{.name = "", .notes = notes}}}, now);
       int slow = 0;
       for (int i = 0; i < 400; ++i)
       {
@@ -197,11 +197,11 @@ TEST_CASE("smart practice asks for slow notes more often without repeating them"
       }
       return slow;
    };
-   const int random = count_slow(false);
+   const int random = count_a(false);
    CHECK(random > 25);
    CHECK(random < 75);
    // Not repeating recent notes limits this to about 1.5 times as often.
-   CHECK(count_slow(true) > random * 5 / 4);
+   CHECK(count_a(true) > random * 5 / 4);
 }
 
 TEST_CASE("answers are recorded unless they were cheated")

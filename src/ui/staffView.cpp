@@ -5,6 +5,7 @@
 #include "ui/animation.hpp"
 #include "ui/canvas.hpp"
 #include "ui/fretboardView.hpp"
+#include "ui/shapes.hpp"
 #include "ui/text.hpp"
 #include "ui/theme.hpp"
 
@@ -67,6 +68,342 @@ constexpr float REVEAL_FADE_SECONDS = 0.4f;
 constexpr float GHOST_ALPHA = 90.f;
 constexpr sf::Vector2f GLOW_TEXTURE_SIZE{200.f, 180.f};
 
+// A piece is shown as a sheet: lines of a staff that is this much smaller.
+constexpr float SHEET_SCALE = 0.3f;
+constexpr float SHEET_LEFT = 40.f;
+constexpr float SHEET_WIDTH = ui::CANVAS_SIZE.x - (2.f * SHEET_LEFT);
+constexpr float SHEET_TOP = 108.f;
+constexpr float SHEET_LINE_HEIGHT = 116.f;
+constexpr std::size_t SHEET_LINES = 3;
+constexpr float SHEET_SCROLL_SPEED = 7.f; // of the way that is left, per second
+constexpr float SHEET_RULE = 1.3f; // the thickness of its lines
+// In the coordinates of the big staff: where a line of the sheet begins, and
+// where its clef, key signature and first note are.
+constexpr float SHEET_BIG_TOP = 50.f;
+constexpr float SHEET_CLEF_X = 150.f;
+constexpr float SHEET_KEY_X = 110.f;
+constexpr float SHEET_NOTES_GAP = 90.f; // after the key signature
+constexpr float SHEET_STEP = 100.f;
+constexpr float SHEET_WIDEST_STEP = 190.f;
+constexpr float PLAYHEAD_WIDTH = 96.f;
+constexpr float PLAYHEAD_INSET = 4.f;
+constexpr float PLAYHEAD_OPACITY = 0.3f;
+constexpr float PLAYED_OPACITY = 0.35f;
+constexpr float AHEAD_OPACITY = 0.9f;
+constexpr sf::Vector2f TRACKER_SIZE{360.f, 6.f};
+constexpr float TRACKER_TOP = 76.f;
+
+// Notes as they are written, drawn at the size of the sheet. All lengths are
+// in line spaces of its staff.
+constexpr float LINE_SPACE = 2.f * STAFF_STEP * SHEET_SCALE;
+constexpr float HEAD_RADIUS = 0.52f * LINE_SPACE;
+constexpr sf::Vector2f HEAD_STRETCH{1.22f, 0.86f};
+constexpr float HEAD_TILT = -22.f; // degrees
+constexpr float HEAD_HALF_WIDTH = 0.6f * LINE_SPACE;
+constexpr float OPEN_HEAD_OUTLINE = 0.18f * LINE_SPACE;
+constexpr float STEM_LENGTH = 3.3f * LINE_SPACE;
+constexpr float SHORTEST_STEM = 2.4f * LINE_SPACE;
+constexpr float STEM_WIDTH = 1.3f;
+constexpr float BEAM_THICKNESS = 0.45f * LINE_SPACE;
+constexpr float BEAM_STEP = 0.72f * LINE_SPACE; // from one beam to the next
+constexpr float STEEPEST_BEAM = 1.2f * LINE_SPACE; // from end to end
+constexpr float HOOK_LENGTH = 0.9f * LINE_SPACE;
+constexpr sf::Vector2f FLAG_SIZE{0.8f * LINE_SPACE, 1.1f * LINE_SPACE};
+constexpr float DOT_RADIUS = 0.17f * LINE_SPACE;
+constexpr int MIDDLE_LINE = (BOTTOM_LINE + TOP_LINE) / 2;
+constexpr int EIGHTH = 3; // halvings
+
+// The notes of a step that share a stem: one voice and one value.
+struct WrittenGroup
+{
+   std::size_t step;
+   float x;
+   std::vector<int> positions; // on the staff, lowest first
+   float low_y; // of the lowest and the highest head
+   float high_y;
+   NoteValue value;
+   bool up; // the stem
+   float tip_y; // where the stem ends
+   // The groups it shares a beam with, itself included, in order; empty if
+   // it has flags of its own.
+   std::vector<std::size_t> beam;
+
+   float stemX() const { return x + ((up ? 1.f : -1.f) * (HEAD_HALF_WIDTH - (STEM_WIDTH / 2.f))); }
+};
+
+template <typename YOf>
+void addWrittenGroups(
+   std::vector<WrittenGroup>& groups,
+   const Piece& piece,
+   std::size_t step,
+   float x,
+   const YOf& y_of)
+{
+   const std::vector<NoteOctave>& notes = piece.steps.at(step);
+   const std::vector<NoteValue>& values = piece.values.at(step);
+   const std::size_t first = groups.size();
+   for (std::size_t i = 0; i < notes.size(); ++i)
+   {
+      const NoteValue& value = values.at(i);
+      const int position = mapNoteToStaffIndex(notes.at(i));
+      const auto same = std::ranges::find_if(
+         groups.begin() + static_cast<std::ptrdiff_t>(first), groups.end(), [&](const WrittenGroup& group) {
+            return group.value.voice == value.voice and group.value.halvings == value.halvings;
+         });
+      if (same != groups.end())
+      {
+         same->positions.push_back(position);
+         same->high_y = y_of(position);
+         continue;
+      }
+      groups.push_back({
+         .step = step,
+         .x = x,
+         .positions = {position},
+         .low_y = y_of(position),
+         .high_y = y_of(position),
+         .value = value,
+         .up = true,
+         .tip_y = 0.f,
+         .beam = {},
+      });
+   }
+   // Stems as the file says. Otherwise two voices point apart, and one
+   // points away from the edge of the staff.
+   const std::size_t count = groups.size() - first;
+   for (std::size_t i = first; i < groups.size(); ++i)
+   {
+      WrittenGroup& group = groups.at(i);
+      const float middle = static_cast<float>(group.positions.front() + group.positions.back()) / 2.f;
+      group.up = group.value.stem_up.value_or(
+         count > 1 ? i + 1 == groups.size() : middle < static_cast<float>(MIDDLE_LINE));
+      group.tip_y = group.up ? group.high_y - STEM_LENGTH : group.low_y + STEM_LENGTH;
+   }
+}
+
+// Finds the groups that are beamed together, and ends their stems on the
+// beam. A beam that does not begin and end within the line is left out: its
+// notes keep their flags. Neither does a beam cross a bar line: scanned
+// scores have beams that never end.
+void joinBeams(std::vector<WrittenGroup>& groups, std::span<const std::size_t> bars)
+{
+   std::vector<std::pair<int, std::vector<std::size_t>>> open; // by voice
+   for (std::size_t i = 0; i < groups.size(); ++i)
+   {
+      if (std::ranges::contains(bars, groups.at(i).step)
+          and (i == 0 or groups.at(i - 1).step != groups.at(i).step))
+      {
+         open.clear();
+      }
+      const NoteValue& value = groups.at(i).value;
+      auto run = std::ranges::find(open, value.voice, &std::pair<int, std::vector<std::size_t>>::first);
+      if (value.halvings < EIGHTH or value.beam == NoteValue::Beam::NONE)
+      {
+         continue;
+      }
+      if (value.beam == NoteValue::Beam::BEGIN)
+      {
+         if (run != open.end())
+         {
+            open.erase(run);
+         }
+         open.push_back({value.voice, {i}});
+         continue;
+      }
+      if (run == open.end())
+      {
+         continue;
+      }
+      run->second.push_back(i);
+      if (value.beam != NoteValue::Beam::END)
+      {
+         continue;
+      }
+      const std::vector<std::size_t> beam = std::move(run->second);
+      open.erase(run);
+
+      // One direction for all, and a straight line from the first stem to
+      // the last that is not steep and leaves every stem long enough.
+      const bool up = groups.at(beam.front()).up;
+      const auto natural = [&](std::size_t index) {
+         const WrittenGroup& group = groups.at(index);
+         return up ? group.high_y - STEM_LENGTH : group.low_y + STEM_LENGTH;
+      };
+      for (const std::size_t index : beam)
+      {
+         groups.at(index).up = up;
+      }
+      const float left = groups.at(beam.front()).stemX();
+      const float width = std::max(groups.at(beam.back()).stemX() - left, 1.f);
+      float start = natural(beam.front());
+      const float rise =
+         std::clamp(natural(beam.back()) - start, -STEEPEST_BEAM, STEEPEST_BEAM);
+      const auto beam_y = [&](std::size_t index) {
+         return start + (rise * (groups.at(index).stemX() - left) / width);
+      };
+      float shift = 0.f;
+      for (const std::size_t index : beam)
+      {
+         const WrittenGroup& group = groups.at(index);
+         const float limit = up ? group.high_y - SHORTEST_STEM : group.low_y + SHORTEST_STEM;
+         shift = up ? std::min(shift, limit - beam_y(index)) : std::max(shift, limit - beam_y(index));
+      }
+      start += shift;
+      for (const std::size_t index : beam)
+      {
+         groups.at(index).tip_y = beam_y(index);
+         groups.at(index).beam = beam;
+      }
+   }
+}
+
+template <typename YOf>
+void drawWrittenGroup(
+   sf::RenderTarget& target,
+   const WrittenGroup& group,
+   const std::vector<WrittenGroup>& groups,
+   sf::Color color,
+   const YOf& y_of)
+{
+   const int halvings = group.value.halvings;
+   sf::CircleShape head{HEAD_RADIUS};
+   head.setOrigin({HEAD_RADIUS, HEAD_RADIUS});
+   head.setScale(halvings == 0 ? sf::Vector2f{1.4f, 0.9f} : HEAD_STRETCH);
+   head.setRotation(sf::degrees(halvings == 0 ? 0.f : HEAD_TILT));
+   const bool open = halvings <= 1;
+   head.setFillColor(open ? sf::Color::Transparent : color);
+   head.setOutlineColor(color);
+   head.setOutlineThickness(open ? -OPEN_HEAD_OUTLINE : 0.f);
+   sf::CircleShape dot{DOT_RADIUS};
+   dot.setOrigin({DOT_RADIUS, DOT_RADIUS});
+   dot.setFillColor(color);
+   for (const int position : group.positions)
+   {
+      head.setPosition({group.x, y_of(position)});
+      target.draw(head);
+      // Dots sit in a space.
+      const bool on_line = position % 2 == BOTTOM_LINE % 2;
+      for (int i = 0; i < group.value.dots; ++i)
+      {
+         dot.setPosition(
+            {group.x + HEAD_HALF_WIDTH + (LINE_SPACE * (0.45f + (0.4f * static_cast<float>(i)))),
+             y_of(position + (on_line ? 1 : 0))});
+         target.draw(dot);
+      }
+   }
+   if (halvings == 0)
+   {
+      return;
+   }
+
+   const float direction = group.up ? 1.f : -1.f; // from the tip towards the heads
+   const float stem_x = group.stemX();
+   const float stem_from = group.up ? group.low_y : group.high_y;
+   sf::RectangleShape stem{{STEM_WIDTH, std::abs(group.tip_y - stem_from)}};
+   stem.setPosition({stem_x - (STEM_WIDTH / 2.f), std::min(group.tip_y, stem_from)});
+   stem.setFillColor(color);
+   target.draw(stem);
+
+   const auto slanted = [&](sf::Vector2f from, sf::Vector2f to, float thickness) {
+      sf::ConvexShape shape{4};
+      shape.setPoint(0, from);
+      shape.setPoint(1, to);
+      shape.setPoint(2, to + sf::Vector2f{0.f, direction * thickness});
+      shape.setPoint(3, from + sf::Vector2f{0.f, direction * thickness});
+      shape.setFillColor(color);
+      target.draw(shape);
+   };
+   const int strokes = halvings - EIGHTH + 1; // flags, or beams
+   if (group.beam.empty())
+   {
+      for (int i = 0; i < strokes; ++i)
+      {
+         const sf::Vector2f from{stem_x, group.tip_y + (direction * BEAM_STEP * static_cast<float>(i))};
+         slanted(from, from + sf::Vector2f{FLAG_SIZE.x, direction * FLAG_SIZE.y}, BEAM_THICKNESS);
+      }
+      return;
+   }
+   // Each group draws the beams to the next one of its beam, as many as both
+   // have, and a hook for those that only it has.
+   const auto own = std::ranges::find_if(group.beam, [&](std::size_t index) {
+      return &groups.at(index) == &group;
+   });
+   const WrittenGroup* next = own + 1 != group.beam.end() ? &groups.at(*(own + 1)) : nullptr;
+   const WrittenGroup* previous = own != group.beam.begin() ? &groups.at(*(own - 1)) : nullptr;
+   const auto strokes_of = [](const WrittenGroup* other) {
+      return other == nullptr ? 0 : other->value.halvings - EIGHTH + 1;
+   };
+   for (int i = 0; i < strokes; ++i)
+   {
+      const float offset = direction * BEAM_STEP * static_cast<float>(i);
+      const sf::Vector2f from{stem_x, group.tip_y + offset};
+      if (i < strokes_of(next))
+      {
+         slanted(from, {next->stemX(), next->tip_y + offset}, BEAM_THICKNESS);
+      }
+      else if (i >= strokes_of(previous))
+      {
+         const WrittenGroup* towards = next != nullptr ? next : previous;
+         const float slope = (towards->tip_y - group.tip_y) / (towards->stemX() - stem_x);
+         const float length = next != nullptr ? HOOK_LENGTH : -HOOK_LENGTH;
+         slanted(from, from + sf::Vector2f{length, slope * length}, BEAM_THICKNESS);
+      }
+   }
+}
+
+// One line of the sheet.
+struct SheetLine
+{
+   std::size_t first; // step
+   std::size_t count;
+   std::vector<std::size_t> bars; // the steps that begin a bar within the line
+   float notes_left; // where the notes begin, in the big staff
+   float spacing; // from one step to the next
+};
+
+// Breaks the piece into lines, between bars where it can.
+std::vector<SheetLine> sheetLines(const Piece& piece)
+{
+   const float notes_left = SHEET_KEY_X + 50.f
+      + (static_cast<float>(piece.key_signature.positions.size()) * KEY_SIGNATURE_SPACING)
+      + SHEET_NOTES_GAP;
+   const float room = (SHEET_WIDTH / SHEET_SCALE) - notes_left;
+   const std::size_t most = static_cast<std::size_t>(room / SHEET_STEP);
+
+   std::vector<SheetLine> lines;
+   const auto add = [&](std::size_t first, std::size_t count, bool new_bar) {
+      const bool fits = not lines.empty() and lines.back().count + count <= most;
+      if (not fits)
+      {
+         lines.push_back({.first = first, .count = 0, .bars = {}, .notes_left = notes_left, .spacing = 0.f});
+      }
+      else if (new_bar)
+      {
+         lines.back().bars.push_back(first);
+      }
+      lines.back().count += count;
+   };
+   std::vector<std::size_t> bars = piece.bar_starts;
+   if (bars.empty() or bars.front() != 0)
+   {
+      bars.insert(bars.begin(), 0);
+   }
+   for (std::size_t bar = 0; bar < bars.size(); ++bar)
+   {
+      const std::size_t end = bar + 1 < bars.size() ? bars.at(bar + 1) : piece.steps.size();
+      // A bar that is too long for one line goes over several.
+      for (std::size_t first = bars.at(bar); first < end; first += most)
+      {
+         add(first, std::min(most, end - first), first == bars.at(bar));
+      }
+   }
+   for (SheetLine& line : lines)
+   {
+      line.spacing = std::min(room / static_cast<float>(line.count), SHEET_WIDEST_STEP);
+   }
+   return lines;
+}
+
 const sf::String NOTE_GLYPH = sf::String{' '} + sf::String{glyphs::WHOLE_NOTE};
 
 sf::Color withAlpha(sf::Color color, float alpha)
@@ -120,7 +457,7 @@ std::string_view hintFor(const Exercise& exercise)
    }
    if (std::holds_alternative<Piece>(exercise))
    {
-      return "Play each note as it reaches the middle, at your own pace";
+      return "Play the piece at your own pace; the notes follow you";
    }
    if (const auto* chords = std::get_if<ChordPractice>(&exercise))
    {
@@ -325,6 +662,12 @@ void StaffView::draw(
    PracticeSession::TimePoint now) const
 {
    drawTexts(target, session);
+   if (session.follows())
+   {
+      drawSheet(target, session, style.arrival, now);
+      drawReveal(target, session, now);
+      return;
+   }
    drawStaff(target, session.exercise());
    drawReveal(target, session, now);
    drawSprint(target, session, now);
@@ -400,6 +743,176 @@ void StaffView::drawUpcoming(
          const sf::FloatRect bounds = label.getGlobalBounds();
          label.move(sf::Vector2f{NOTE_X + x, SET_LABEL_Y} - bounds.getCenter());
          target.draw(label);
+      }
+   }
+}
+
+void StaffView::drawSheet(
+   sf::RenderTarget& target,
+   const PracticeSession& session,
+   float arrival,
+   PracticeSession::TimePoint now) const
+{
+   const theme::Theme& theme = theme::current();
+   const Piece& piece = std::get<Piece>(session.exercise());
+   const std::vector<SheetLine> lines = sheetLines(piece);
+   const std::size_t current = static_cast<std::size_t>(session.targetNumber() - 1);
+   const auto line_of = [&](std::size_t step) {
+      const auto line = std::ranges::find_if(lines, [&](const SheetLine& candidate) {
+         return step < candidate.first + candidate.count;
+      });
+      return static_cast<std::size_t>(std::min(line - lines.begin(), std::ssize(lines) - 1));
+   };
+   const bool finished = current >= piece.steps.size();
+   const std::size_t current_line = line_of(std::min(current, piece.steps.size() - 1));
+
+   // The line that is played is the first one shown, until the last lines
+   // are all in view. It moves there smoothly.
+   const float wanted_top = static_cast<float>(
+      std::min(current_line, lines.size() - std::min(lines.size(), SHEET_LINES)));
+   const float seconds = std::chrono::duration<float>(now - m_sheet_time).count();
+   m_sheet_time = now;
+   m_sheet_top = current == 0 or seconds < 0.f or seconds > 1.f
+      ? wanted_top
+      : std::lerp(m_sheet_top, wanted_top, std::min(seconds * SHEET_SCROLL_SPEED, 1.f));
+
+   // How far through the piece the player is.
+   const float progress = finished
+      ? 1.f : static_cast<float>(current) / static_cast<float>(piece.steps.size());
+   const sf::FloatRect track{
+      {CENTER_X - (TRACKER_SIZE.x / 2.f), TRACKER_TOP}, TRACKER_SIZE};
+   ui::drawRoundedRect(target, track, theme.staff, sf::Color::Transparent, TRACKER_SIZE.y / 2.f);
+   if (progress > 0.f)
+   {
+      ui::drawRoundedRect(
+         target,
+         {track.position, {std::max(TRACKER_SIZE.x * progress, TRACKER_SIZE.y), TRACKER_SIZE.y}},
+         theme.glow,
+         sf::Color::Transparent,
+         TRACKER_SIZE.y / 2.f);
+   }
+
+   const std::vector<Answer>& answers = session.answers();
+   const float sheet_lines = static_cast<float>(SHEET_LINES);
+   for (std::size_t index = 0; index < lines.size(); ++index)
+   {
+      // Lines fade as they move in and out of view.
+      const float row = static_cast<float>(index) - m_sheet_top;
+      const float visibility = 1.f - std::max({0.f, -row, row - (sheet_lines - 1.f)});
+      if (visibility <= 0.f)
+      {
+         continue;
+      }
+      const SheetLine& line = lines.at(index);
+      const sf::Vector2f origin{SHEET_LEFT, SHEET_TOP + (row * SHEET_LINE_HEIGHT)};
+      // The big staff, made small: its top left corner goes to the origin.
+      sf::Transform small;
+      small.translate(origin).scale({SHEET_SCALE, SHEET_SCALE}).translate({0.f, -SHEET_BIG_TOP});
+      const auto y_of = [&](int staff_position) {
+         return small.transformPoint({0.f, staffY(staff_position)}).y;
+      };
+      const auto x_of = [&](std::size_t step) {
+         return SHEET_LEFT
+            + (SHEET_SCALE * (line.notes_left + ((static_cast<float>(step - line.first) + 0.5f) * line.spacing)));
+      };
+      const auto rule = [&](sf::FloatRect area, sf::Color color) {
+         sf::RectangleShape shape{area.size};
+         shape.setPosition(area.position);
+         shape.setFillColor(color);
+         target.draw(shape);
+      };
+
+      // The place that is played, behind everything else.
+      if (not finished and index == current_line)
+      {
+         float x = x_of(current);
+         if (current > line.first)
+         {
+            x = std::lerp(x_of(current - 1), x, arrival);
+         }
+         const float width = SHEET_SCALE * PLAYHEAD_WIDTH;
+         ui::drawRoundedRect(
+            target,
+            {{x - (width / 2.f), origin.y + PLAYHEAD_INSET},
+             {width, SHEET_LINE_HEIGHT - (2.f * PLAYHEAD_INSET)}},
+            ui::faded(theme.glow, PLAYHEAD_OPACITY * visibility),
+            sf::Color::Transparent);
+      }
+
+      const sf::Color staff_color = ui::faded(theme.staff, visibility);
+      for (int staff_line = BOTTOM_LINE; staff_line <= TOP_LINE; staff_line += 2)
+      {
+         rule(
+            {{SHEET_LEFT, y_of(staff_line) - (SHEET_RULE / 2.f)}, {SHEET_WIDTH, SHEET_RULE}},
+            staff_color);
+      }
+      const float staff_top = y_of(TOP_LINE);
+      const float staff_height = y_of(BOTTOM_LINE) - staff_top;
+      for (const std::size_t bar : line.bars)
+      {
+         rule(
+            {{x_of(bar) - (SHEET_SCALE * line.spacing / 2.f), staff_top}, {SHEET_RULE, staff_height}},
+            staff_color);
+      }
+      rule({{SHEET_LEFT + SHEET_WIDTH - SHEET_RULE, staff_top}, {SHEET_RULE, staff_height}}, staff_color);
+
+      const sf::Color clef_color = ui::faded(theme.clef, visibility);
+      sf::Text clef = makeGlyph(glyphs::CLEF, GLYPH_SIZE, clef_color);
+      clef.setPosition({SHEET_CLEF_X, CLEF_Y});
+      target.draw(clef, small);
+      sf::Text sign =
+         makeGlyph(accidentalGlyph(piece.key_signature.accidental), ACCIDENTAL_SIZE, clef_color);
+      float sign_x = SHEET_KEY_X;
+      for (const NoteOctave& position : piece.key_signature.positions)
+      {
+         sign.setPosition(
+            {sign_x, staffY(mapNoteToStaffIndex(position)) - NOTE_CENTER.y + ACCIDENTAL_OFFSET.y});
+         target.draw(sign, small);
+         sign_x += KEY_SIGNATURE_SPACING;
+      }
+
+      const auto color_of = [&](std::size_t step, sf::Color normal) {
+         // What was played is dimmed, and what was passed over is marked.
+         const bool missed = step < answers.size() and answers.at(step).mistake;
+         const float opacity = step < current ? PLAYED_OPACITY : step == current ? 1.f : AHEAD_OPACITY;
+         return ui::faded(missed ? theme.text_error : normal, opacity * visibility);
+      };
+      const bool written = not piece.values.empty();
+      std::vector<WrittenGroup> groups;
+      for (std::size_t step = line.first; step < line.first + line.count; ++step)
+      {
+         std::vector<SpelledNote> notes;
+         for (const NoteOctave& note : piece.steps.at(step))
+         {
+            notes.push_back(spellInKey(note, piece.key_signature));
+         }
+         const float x = x_of(step);
+         const auto position = [](const SpelledNote& note) { return mapNoteToStaffIndex(note.note); };
+         const auto [lowest, highest] = std::ranges::minmax(notes, {}, position);
+         const float ledger = SHEET_SCALE * LEDGER_WIDTH * (written ? 0.8f : 1.f);
+         const sf::Color ledger_color = color_of(step, theme.ledger);
+         for (int ledger_line = BOTTOM_LINE - 2; ledger_line >= position(lowest); ledger_line -= 2)
+         {
+            rule({{x - (ledger / 2.f), y_of(ledger_line) - (SHEET_RULE / 2.f)}, {ledger, SHEET_RULE}}, ledger_color);
+         }
+         for (int ledger_line = TOP_LINE + 2; ledger_line <= position(highest); ledger_line += 2)
+         {
+            rule({{x - (ledger / 2.f), y_of(ledger_line) - (SHEET_RULE / 2.f)}, {ledger, SHEET_RULE}}, ledger_color);
+         }
+         sf::Transform place = small;
+         place.translate({((x - SHEET_LEFT) / SHEET_SCALE) - NOTE_X, 0.f});
+         // Whole notes if the file does not say how they are written;
+         // otherwise only the accidentals, and the notes below.
+         drawNotes(target, notes, color_of(step, theme.note), place, not written);
+         if (written)
+         {
+            addWrittenGroups(groups, piece, step, x, y_of);
+         }
+      }
+      joinBeams(groups, line.bars);
+      for (const WrittenGroup& group : groups)
+      {
+         drawWrittenGroup(target, group, groups, color_of(group.step, theme.note), y_of);
       }
    }
 }
@@ -532,7 +1045,8 @@ void StaffView::drawNotes(
    sf::RenderTarget& target,
    std::span<const SpelledNote> notes,
    sf::Color color,
-   const sf::RenderStates& states)
+   const sf::RenderStates& states,
+   bool with_heads)
 {
    std::vector<NoteOctave> positions;
    std::ranges::transform(notes, std::back_inserter(positions), &SpelledNote::note);
@@ -544,7 +1058,10 @@ void StaffView::drawNotes(
    {
       const sf::Vector2f origin = notePosition(positions.at(i), offsets.at(i)) - NOTE_CENTER;
       head.setPosition(origin);
-      target.draw(head, states);
+      if (with_heads)
+      {
+         target.draw(head, states);
+      }
       if (notes[i].accidental.has_value())
       {
          // Accidentals stand to the left of every note head, also of those

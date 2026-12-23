@@ -46,17 +46,13 @@ struct Freeplay
 using Exercise = std::variant<NotePractice, ChordPractice, Freeplay, Piece>;
 
 // How to practise, whatever the exercise is. Freeplay ignores these, and a
-// piece all but the fretboard hint: it always shows the next notes.
+// piece all but the fretboard hint.
 struct PracticeOptions
 {
-   // Ask for slowly answered notes and chords more often.
-   bool smart{true};
    // Answer as many as possible in a minute, without help.
    bool sprint{false};
    // Show where to play after a few seconds.
    bool fretboard_hint{true};
-   // Show the next few single notes as well, to read ahead.
-   bool read_ahead{true};
 
    bool operator==(const PracticeOptions&) const = default;
 };

@@ -5,6 +5,7 @@
 #include "game/practiceHistory.hpp"
 #include "game/practiceSession.hpp"
 #include "game/settings.hpp"
+#include "pieceImporter.hpp"
 #include "ui/audioSetup.hpp"
 #include "ui/homeScreen.hpp"
 #include "ui/practiceScreen.hpp"
@@ -80,6 +81,8 @@ private:
    // Starts recording. If that fails, returns to the audio setup and returns
    // false.
    bool listen();
+   // Shows how an import of a piece is going, and its outcome.
+   void updateImport();
    void updateSession();
    void cheat();
    // Tells the audio thread to listen for the session's current notes.
@@ -112,6 +115,8 @@ private:
    DetectionChannel m_channel;
    AudioProcessor m_audio_processor; // uses m_channel
    Clock::time_point m_last_history_save;
+
+   PieceImporter m_importer;
 
    AudioSetup m_audio_setup;
    HomeScreen m_home_screen;

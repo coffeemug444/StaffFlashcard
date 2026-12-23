@@ -33,11 +33,18 @@ public:
       sf::RenderTarget& target,
       std::span<const SpelledNote> notes,
       sf::Color color,
-      const sf::RenderStates& states = {});
+      const sf::RenderStates& states = {},
+      bool with_heads = true);
    // The center of the note heads.
    static sf::Vector2f centerOf(std::span<const SpelledNote> notes);
 
 private:
+   // A piece, as lines of a sheet with the place that the player is at.
+   void drawSheet(
+      sf::RenderTarget& target,
+      const PracticeSession& session,
+      float arrival,
+      PracticeSession::TimePoint now) const;
    static void drawTexts(sf::RenderTarget& target, const PracticeSession& session);
    static void drawSprint(
       sf::RenderTarget& target,
@@ -76,4 +83,8 @@ private:
 
    sf::Texture m_glow_texture; // white, tinted when drawn
    mutable sf::RenderTexture m_ghost_texture;
+   // The line of the sheet that is at the top, which follows the player, and
+   // when it was last moved.
+   mutable float m_sheet_top{0.f};
+   mutable PracticeSession::TimePoint m_sheet_time{};
 };

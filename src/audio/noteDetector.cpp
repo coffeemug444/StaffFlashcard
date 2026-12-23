@@ -38,6 +38,46 @@ constexpr double EXTRA_NOTE_RELATIVE_THRESHOLD = 0.25;
 constexpr int CHORD_STABLE_FRAMES = 3;
 constexpr std::size_t MAX_REPORTED_EXTRA_NOTES = 4;
 
+// For struckNotes(), tuned on recordings of a piece being played.
+//
+// A note starts when its level grows to this much of its lowest in the last
+// few windows, by at least this much.
+constexpr std::size_t GROWTH_WINDOWS = 4;
+constexpr double STRUCK_GROWTH = 1.5;
+constexpr double MIN_STRUCK_RISE = 70.0;
+// It is then looked at for this many windows, from the second one: at first
+// a note cannot be told from the semitones beside it, the lower it is the
+// longer.
+constexpr int FIRST_STRUCK_WINDOW = 2;
+constexpr int LAST_STRUCK_WINDOW = 8;
+constexpr int STRUCK_WINDOWS = 2;
+// Growth this soon after a note was found is still the same stroke.
+constexpr int SAME_STROKE_WINDOWS = 3;
+// The rise of a semitone is how far it is above its lowest level in as many
+// windows. A struck note has risen by this much of the largest rise, as the
+// quiet notes between loud ones are a fifth of them, ...
+constexpr std::size_t STRUCK_HISTORY_WINDOWS = LAST_STRUCK_WINDOW;
+constexpr double STRUCK_RELATIVE_RISE = 0.3;
+// ... and by this much more than the semitones beside it.
+constexpr double STRUCK_PEAK_MARGIN = 1.4;
+// It is a harmonic of a lower note if that one rose by this much of its rise:
+// the second harmonic can be twice as strong as the note itself.
+constexpr std::array<int, 5> BELOW_A_HARMONIC = {12, 19, 24, 28, 31};
+constexpr double HARMONIC_SOURCE_RISE = 0.25;
+// The thump of a stroke is strongest below the D string, for two or three
+// windows. A note there is looked at later, and has to stand out to be the
+// lower note of a harmonic.
+constexpr int THUMP_BIN_COUNT = 12 + OPEN_LOW_E_BIN; // up to D#3
+constexpr int FIRST_THUMP_WINDOW = 4;
+// A note that rings dips when others are struck, and comes back in part.
+// Struck again, it comes back to this much of where it was, which is taken
+// to fall by a quarter in a second.
+constexpr double STRUCK_AGAIN_SHARE = 0.5;
+constexpr double PEAK_DECAY = 0.985; // per window
+// For louderNotes(): above the highest level of the last windows by this
+// much. A note that dips and comes back does not get there.
+constexpr double LOUDER_GROWTH = 1.15;
+
 // Compensate for the Hann window's coherent gain so magnitudes keep the same
 // scale as an unwindowed Goertzel measure.
 constexpr double NORMALISATION_SQ =
@@ -397,10 +437,141 @@ std::vector<NoteOctave> NoteDetector::analyse(
    return detectSingleNote(powers);
 }
 
+std::vector<NoteOctave> NoteDetector::struckNotes(std::span<const std::int16_t> window)
+{
+   bs_assert(window.size() == WINDOW_SAMPLES, "Unexpected analysis window size");
+
+   m_strokes.resize(DETECTED_BIN_COUNT);
+   m_peaks.resize(ANALYSED_BIN_COUNT, 0.0);
+   BinArray<double> powers{};
+   if (prepareSamples(window, m_windowed_samples) >= SILENCE_POWER_THRESHOLD)
+   {
+      powers = measurePowers(m_windowed_samples);
+   }
+
+   std::vector<NoteOctave> struck;
+   m_louder.clear();
+   if (m_recent_levels.size() == STRUCK_HISTORY_WINDOWS)
+   {
+      for (int bin = 0; bin < DETECTED_BIN_COUNT; ++bin)
+      {
+         double highest = 0.0;
+         for (const std::vector<double>& levels : m_recent_levels)
+         {
+            highest = std::max(highest, levels.at(bin));
+         }
+         const double level = powers.at(bin);
+         if (level >= LOUDER_GROWTH * highest and level - highest >= MIN_STRUCK_RISE
+             and level >= std::max(powerAt(powers, bin - 1), powerAt(powers, bin + 1)))
+         {
+            m_louder.push_back(noteOfBin(bin));
+         }
+      }
+
+      // The lowest level of every semitone lately, and in all the history.
+      BinArray<double> just_before{};
+      BinArray<double> rises{};
+      for (int bin = 0; bin < ANALYSED_BIN_COUNT; ++bin)
+      {
+         double lowest = powers.at(bin);
+         for (std::size_t i = 0; i < m_recent_levels.size(); ++i)
+         {
+            lowest = std::min(lowest, m_recent_levels.at(m_recent_levels.size() - 1 - i).at(bin));
+            if (i + 1 == GROWTH_WINDOWS)
+            {
+               just_before.at(bin) = lowest;
+            }
+         }
+         rises.at(bin) = powers.at(bin) - lowest;
+      }
+      const auto rise = [&](int bin) { return powerAt(rises, bin); };
+      // Louder than the semitones beside it as well: a note that stops
+      // spills into them.
+      const auto stands_out = [&](int bin) {
+         return rise(bin) >= STRUCK_PEAK_MARGIN * std::max(rise(bin - 1), rise(bin + 1))
+            and powers.at(bin) >= std::max(powerAt(powers, bin - 1), powerAt(powers, bin + 1));
+      };
+      // The largest rise that is not of a harmonic of the note, which can be
+      // several times stronger than the note itself.
+      const auto threshold = [&](int note_bin) {
+         double largest = 0.0;
+         for (int bin = 0; bin < ANALYSED_BIN_COUNT; ++bin)
+         {
+            if (findPartial(bin, note_bin) == nullptr)
+            {
+               largest = std::max(largest, rises.at(bin));
+            }
+         }
+         return std::max(MIN_STRUCK_RISE, STRUCK_RELATIVE_RISE * largest);
+      };
+      const auto is_harmonic = [&](int bin) {
+         return std::ranges::any_of(BELOW_A_HARMONIC, [&](int offset) {
+            const int source = bin - offset;
+            return rise(source) >= HARMONIC_SOURCE_RISE * rise(bin)
+               and rise(source) >= MIN_STRUCK_RISE
+               and (source >= THUMP_BIN_COUNT or stands_out(source));
+         });
+      };
+
+      for (int bin = 0; bin < DETECTED_BIN_COUNT; ++bin)
+      {
+         Stroke& stroke = m_strokes.at(bin);
+         const bool grows = powers.at(bin) >= STRUCK_GROWTH * just_before.at(bin)
+            and powers.at(bin) - just_before.at(bin) >= MIN_STRUCK_RISE;
+         // The level grows for several windows of one stroke, and may waver
+         // in them. What began as the edge of a note beside it is given up
+         // for a stroke of its own.
+         const bool begins = grows and (not stroke.grew or stroke.age == 0);
+         const bool settled = stroke.age == 0 or stroke.age > SAME_STROKE_WINDOWS;
+         if (begins and (settled or not stroke.reported))
+         {
+            stroke = {.age = 1, .seen = 0, .reported = false, .grew = true};
+         }
+         else if (stroke.age > 0)
+         {
+            stroke.age = stroke.age < LAST_STRUCK_WINDOW ? stroke.age + 1 : 0;
+         }
+         stroke.grew = grows;
+
+         if (stroke.age == 0 or stroke.reported)
+         {
+            continue;
+         }
+         // Twice in a row: the semitone beside a note that was struck can
+         // look like one for a window.
+         const bool looks_struck = rise(bin) >= threshold(bin) and stands_out(bin)
+            and powers.at(bin) >= STRUCK_AGAIN_SHARE * m_peaks.at(bin)
+            and not is_harmonic(bin);
+         stroke.seen = looks_struck ? stroke.seen + 1 : 0;
+         const int first = bin < THUMP_BIN_COUNT ? FIRST_THUMP_WINDOW : FIRST_STRUCK_WINDOW;
+         if (stroke.age < first)
+         {
+            continue;
+         }
+         if (stroke.seen >= STRUCK_WINDOWS)
+         {
+            stroke.reported = true;
+            struck.push_back(noteOfBin(bin));
+         }
+      }
+      m_recent_levels.erase(m_recent_levels.begin());
+   }
+   for (int bin = 0; bin < ANALYSED_BIN_COUNT; ++bin)
+   {
+      m_peaks.at(bin) = std::max(powers.at(bin), m_peaks.at(bin) * PEAK_DECAY);
+   }
+   m_recent_levels.emplace_back(powers.begin(), powers.end());
+   return struck;
+}
+
 void NoteDetector::reset()
 {
    m_pending_chord.clear();
    m_pending_chord_frames = 0;
+   m_recent_levels.clear();
+   m_strokes.clear();
+   m_louder.clear();
+   m_peaks.clear();
 }
 
 std::vector<NoteOctave> NoteDetector::stabiliseChord(std::vector<NoteOctave> detected)

@@ -23,14 +23,28 @@ The home screen then offers two kinds of practice, **Drill** and **Play**, and b
 - **Intervals**: pick one or more intervals, from the minor 2nd to the octave, and one or more fret positions. Two notes are shown, to be played together on neighbouring strings (at most one string between them). All roots are included.
 
 **Play** has no random questions:
-- **Pieces**: pick a piece to play through from its first note to its last. Put MusicXML files (`.musicxml` or `.xml`, uncompressed, written for guitar in standard tuning) in the `pieces` folder next to the program; scroll the list with the mouse wheel or the Up and Down keys. The staff shows the note to play and the next three. Notes that start together are shown and played together. There is no rhythm: play at your own pace. To play a note again while it still rings, strike it again or pause briefly. Rests, grace notes and repeats are left out, the first staff of the first part is used, and only the fretboard hint applies. Finishing the piece shows the summary; these answers do not count towards Progress.
+- **Pieces**: pick a piece to play through from its first note to its last. Put MusicXML files (`.musicxml` or `.xml`, uncompressed, written for guitar in standard tuning) in the `pieces` folder next to the program; each piece has a row of its own, with a pencil button to rename it (type the new name, then `Enter` to save or `Escape` to cancel) and a bin button to delete it (it asks once more); scroll the list with the mouse wheel, the Up and Down keys or the bar beside it. The piece is shown as a sheet, three lines at a time, with the notes as they are written: values, stems, beams, dots and bar lines (rests are not shown, and a file that gives no note values is shown in whole notes). A marker shows the place you are at, what you have played is dimmed, steps that were passed over are red, and a bar under the title shows how far through the piece you are. The rhythm is only shown, not checked: play at your own pace, and the app follows you. It listens for notes being struck: the note of the current step moves on (both notes of a pair, half of the notes of a larger chord), without a pause between notes. If you go on without a note, or it was too quiet to hear, the next two notes you play, in order, move on to their steps and the one before counts as missed; one note alone never skips a step. Should it lose your place, it finds it again once it hears three steps in a row a little further on. Any other note changes nothing. `Enter` moves on by one step. Repeats are played twice, with their endings. Rests and grace notes are left out, the first staff of the first part is used, and only the fretboard hint applies. The hint shows each note in one place, chosen for the whole piece so that the hand stays in one position where it can. Finishing the piece shows the summary; these answers do not count towards Progress.
 - **Freeplay**: pick a key, then play anything to see it on the staff. Notes outside the key show accidentals.
 
+### Pieces from paper ###
+
+**Import** on the Pieces page turns scans or photos of sheet music for guitar into a piece. Choose the pages of one piece in the file dialog, as images or PDFs; they are taken in the order of their file names. The line beside the Start button shows how far the import is, at a few seconds per page, and the new piece is then chosen in the list. The first import also installs the recogniser, about 600 MB, which takes a few minutes.
+
+The notes are recognised on your computer by [homr](https://github.com/liebharc/homr), installed into `~/.local/share/staff-flashcard`. Importing needs Python 3, `pdftoppm` for PDFs, and `kdialog`, `zenity` or Python's tkinter for the file dialog. Recognition is good but not perfect, mostly a wrong accidental here and there: compare the piece with the paper, and correct it by opening the `.musicxml` file from the `pieces` folder in a notation editor such as MuseScore. Notes that come out too low or too high for the guitar are left out.
+
+The same can be done from a terminal, where the pages are given in order and the piece can be named:
+
+```
+tools/scan_to_piece.py --name "Adelita" page1.jpg page2.jpg
+```
+
+`build/bin/piece-info --steps FILE` lists what the app will ask for.
+
 Below the choices of a drill are some options; hover over one to see what it does:
-- **Smart practice**: notes and chords that you answer slowly, or often get wrong first, come up more often.
 - **Fretboard hint**: after five seconds, a fretboard shows where to play. Never shown during a sprint.
 - **60-second sprint**: answer as many as you can in a minute. The best score is kept for each exercise.
-- **Read ahead**: single notes are shown with the next three to their right. When you answer, the row moves up by one. With several strings or positions, each coming note is labelled with where to play it.
+
+Notes and chords that you answer slowly, or often get wrong first, come up more often. Single notes are shown with the next three to their right, to read ahead. When you answer, the row moves up by one. With several strings or positions, each coming note is labelled with where to play it.
 
 Press **Start Practice** (or Enter) to begin, then play the notes or chords as they appear on the staff. Recognised notes glow. When practising single notes, wrong notes appear as faint ghosts, and a wrong note that you clearly played counts as a miss. After at least five answers, leaving the exercise shows a summary: a heatmap of the fretboard with your answer times, your slowest notes or chords and how often you missed them, and for chords and intervals a diagram of the slowest one.
 
@@ -42,7 +56,7 @@ On the home screen, **Tuner** opens a tuner for the open strings in standard tun
 
 | Key | Does |
 | --- | --- |
-| Enter | Start from the practice setup, continue from the audio setup or the home screen, play again from the summary. While practising, counts as playing the target correctly once (it takes three to move on); the answer is then not recorded. |
+| Enter | Start from the practice setup, continue from the audio setup or the home screen, play again from the summary. While practising, counts as playing the target correctly once (it takes three to move on); the answer is then not recorded. In a piece it moves on by one step. |
 | Backspace | Back to the previous screen; while practising, finishes the exercise. |
 | Escape | Closes the window. |
 | 1, 2 | Open Drill or Play from the home screen. |

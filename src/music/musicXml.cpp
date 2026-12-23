@@ -383,6 +383,7 @@ struct WrittenNote
    int letter; // A..G as 0..6
    int alter;
    int pitch; // semitones above the open low E, with the octave the file says
+   std::optional<NoteValue> value; // if the file says how it is written
 };
 
 struct Part
@@ -397,9 +398,125 @@ int semitonesAboveC(int letter)
    return SEMITONES_ABOVE_C.at(letter);
 }
 
+// What a bar says about repeating.
+struct RepeatMarks
+{
+   bool starts_repeat{false};
+   bool ends_repeat{false};
+   std::string endings; // the numbers of the ending it is in, as written: "1", "1, 2"
+};
+
+// The bars in the order in which they are played. A repeat is played twice,
+// from the last sign that starts one, or from the beginning. An ending is
+// only played in the passes that it names.
+//
+// A sign that starts a repeat which nothing ends repeats to the end of the
+// piece: scanned scores lose the closing sign, and otherwise it would mean
+// nothing.
+std::vector<int> playingOrder(const std::vector<RepeatMarks>& bars)
+{
+   const int count = static_cast<int>(bars.size());
+   const auto in_pass = [&](int bar, int pass) {
+      const std::string& endings = bars.at(bar).endings;
+      return endings.empty() or endings.find(static_cast<char>('0' + pass)) != std::string::npos;
+   };
+
+   std::vector<int> order;
+   std::vector<bool> repeated(bars.size(), false);
+   int start = 0;
+   int pass = 1;
+   bool open = false; // a repeat was started and not ended
+   bool repeat_done = false; // and nothing but endings came since
+   for (int bar = 0; bar < count;)
+   {
+      // The last ending follows the repeat, and belongs to its second pass.
+      if (repeat_done and bars.at(bar).endings.empty())
+      {
+         pass = 1;
+         repeat_done = false;
+      }
+      if (bars.at(bar).starts_repeat and start != bar)
+      {
+         repeat_done = false;
+         start = bar;
+         pass = 1;
+         open = true;
+      }
+      else if (bars.at(bar).starts_repeat)
+      {
+         open = pass == 1;
+      }
+      if (in_pass(bar, pass))
+      {
+         order.push_back(bar);
+      }
+      if (bars.at(bar).ends_repeat and not repeated.at(bar))
+      {
+         repeated.at(bar) = true;
+         open = false;
+         pass = 2;
+         bar = start;
+         continue;
+      }
+      if (bars.at(bar).ends_repeat)
+      {
+         start = bar + 1;
+         repeat_done = true;
+      }
+      ++bar;
+   }
+   if (open and bars.at(start).starts_repeat)
+   {
+      for (int bar = start; bar < count; ++bar)
+      {
+         if (in_pass(bar, 2))
+         {
+            order.push_back(bar);
+         }
+      }
+   }
+   return order;
+}
+
+// How the note is written, if the file gives its type.
+std::optional<NoteValue> valueOf(const Element& note)
+{
+   constexpr std::array<std::string_view, 7> TYPES = {
+      "whole", "half", "quarter", "eighth", "16th", "32nd", "64th"};
+   const auto type = std::ranges::find(TYPES, textOf(note.child("type")));
+   if (type == TYPES.end())
+   {
+      return std::nullopt;
+   }
+   NoteValue value{.halvings = static_cast<int>(type - TYPES.begin())};
+   for (const Element& child : note.children)
+   {
+      if (child.name == "dot")
+      {
+         ++value.dots;
+      }
+      else if (child.name == "beam" and (child.attribute("number").empty() or child.attribute("number") == "1"))
+      {
+         const std::string state = textOf(&child);
+         value.beam = state == "begin" ? NoteValue::Beam::BEGIN
+            : state == "continue" ? NoteValue::Beam::CONTINUE
+            : state == "end" ? NoteValue::Beam::END
+            : NoteValue::Beam::NONE;
+      }
+   }
+   if (const std::string stem = textOf(note.child("stem")); stem == "up" or stem == "down")
+   {
+      value.stem_up = stem == "up";
+   }
+   value.voice = integerIn(note.child("voice"), 1);
+   return value;
+}
+
 Part readPart(const Element& part)
 {
    Part out;
+   std::vector<RepeatMarks> repeats;
+   bool ending_stopped = true;
    double divisions = 1.0;
    // How to get from the file's pitches to the sounding ones.
    std::optional<int> transposition;
@@ -411,6 +528,12 @@ Part readPart(const Element& part)
       if (bar.name != "measure")
       {
          continue;
+      }
+      RepeatMarks& marks = repeats.emplace_back();
+      // An ending goes on until the next one starts or a bar says it stops.
+      if (repeats.size() > 1 and not ending_stopped)
+      {
+         marks.endings = repeats.at(repeats.size() - 2).endings;
       }
       long long cursor = 0;
       long long last_onset = 0;
@@ -444,6 +567,26 @@ Part readPart(const Element& part)
                if (clef.name == "clef" and (number.empty() or number == "1"))
                {
                   clef_octave_change = integerIn(clef.child("clef-octave-change"), 0);
+               }
+            }
+         }
+         else if (element.name == "barline")
+         {
+            if (const Element* repeat = element.child("repeat"))
+            {
+               const bool backward = repeat->attribute("direction") == "backward";
+               (backward ? marks.ends_repeat : marks.starts_repeat) = true;
+            }
+            if (const Element* ending = element.child("ending"))
+            {
+               if (ending->attribute("type") == "start")
+               {
+                  marks.endings = std::string{ending->attribute("number")};
+                  ending_stopped = false;
+               }
+               else
+               {
+                  ending_stopped = true;
                }
             }
          }
@@ -496,11 +639,29 @@ Part readPart(const Element& part)
                .alter = alter,
                .pitch = (SEMITONES * (octave + 1)) + semitonesAboveC(letter) + alter
                   - LOW_E + to_sounding,
+               .value = valueOf(element),
             });
          }
       }
       ++bar_index;
    }
+
+   // Writes the repeats out.
+   std::vector<WrittenNote> played;
+   int position = 0;
+   for (const int bar : playingOrder(repeats))
+   {
+      for (WrittenNote note : out.notes)
+      {
+         if (note.bar_index == bar)
+         {
+            note.bar_index = position;
+            played.push_back(std::move(note));
+         }
+      }
+      ++position;
+   }
+   out.notes = std::move(played);
    return out;
 }
 
@@ -527,45 +688,93 @@ std::optional<NoteOctave> playable(const WrittenNote& written, int octave_shift)
    return isPlayableOnStaff(note) ? std::optional{note} : std::nullopt;
 }
 
-std::vector<std::vector<NoteOctave>> stepsOf(const std::vector<WrittenNote>& notes)
+// At least this share of the notes has to fit on the guitar.
+constexpr double MIN_PLAYABLE_SHARE = 0.9;
+
+struct Steps
 {
-   // Files do not agree on how they mark the octave, so try the others if the
-   // notes do not fit.
+   std::vector<std::vector<NoteOctave>> steps;
+   std::vector<std::vector<NoteValue>> values;
+   std::vector<std::size_t> bar_starts;
+   int left_out{0};
+};
+
+Steps stepsOf(const std::vector<WrittenNote>& notes)
+{
+   // Files do not agree on how they mark the octave, so use another one if
+   // more notes fit there.
    constexpr std::array<int, 3> OCTAVE_SHIFTS = {0, SEMITONES, -SEMITONES};
-   const auto fits = [&](int shift) {
-      return std::ranges::all_of(notes, [&](const WrittenNote& note) {
+   const auto fitting = [&](int shift) {
+      return std::ranges::count_if(notes, [&](const WrittenNote& note) {
          return playable(note, shift).has_value();
       });
    };
-   const auto shift = std::ranges::find_if(OCTAVE_SHIFTS, fits);
-   if (shift == OCTAVE_SHIFTS.end())
+   // The first of the best ones: the octave the file says, if possible.
+   const int shift = *std::ranges::max_element(OCTAVE_SHIFTS, {}, fitting);
+   const auto fit = fitting(shift);
+   if (static_cast<double>(fit) < MIN_PLAYABLE_SHARE * static_cast<double>(notes.size()))
    {
-      const auto bad = std::ranges::find_if(notes, [](const WrittenNote& note) {
-         return not playable(note, 0).has_value();
+      const auto bad = std::ranges::find_if(notes, [&](const WrittenNote& note) {
+         return not playable(note, shift).has_value();
       });
       throw Unreadable{
          "Bar " + bad->bar + " has a note that is too "
-         + (bad->pitch < 0 ? "low" : "high") + " for a guitar in standard tuning."};
+         + (bad->pitch + shift < 0 ? "low" : "high") + " for a guitar in standard tuning."};
    }
 
-   std::map<std::pair<int, long long>, std::vector<NoteOctave>> by_onset;
+   struct Written
+   {
+      NoteOctave note;
+      NoteValue value;
+   };
+   const bool values_known = not notes.empty()
+      and std::ranges::all_of(notes, [](const WrittenNote& note) { return note.value.has_value(); });
+   std::map<std::pair<int, long long>, std::vector<Written>> by_onset;
    for (const WrittenNote& written : notes)
    {
-      const NoteOctave note = playable(written, *shift).value();
-      std::vector<NoteOctave>& step = by_onset[{written.bar_index, written.tick}];
-      if (not std::ranges::contains(step, noteOctaveIndex(note), noteOctaveIndex))
+      const std::optional<NoteOctave> playable_note = playable(written, shift);
+      if (not playable_note.has_value())
       {
-         step.push_back(note);
+         continue;
+      }
+      const NoteOctave note = *playable_note;
+      std::vector<Written>& step = by_onset[{written.bar_index, written.tick}];
+      const auto pitch = [](const Written& other) { return noteOctaveIndex(other.note); };
+      if (not std::ranges::contains(step, noteOctaveIndex(note), pitch))
+      {
+         step.push_back({.note = note, .value = written.value.value_or(NoteValue{})});
       }
    }
 
-   std::vector<std::vector<NoteOctave>> steps;
+   Steps out{
+      .steps = {},
+      .values = {},
+      .bar_starts = {},
+      .left_out = static_cast<int>(std::ssize(notes) - fit)};
+   std::optional<int> bar;
    for (auto& [onset, step] : by_onset)
    {
-      std::ranges::sort(step, {}, noteOctaveIndex);
-      steps.push_back(std::move(step));
+      if (bar != onset.first)
+      {
+         bar = onset.first;
+         out.bar_starts.push_back(out.steps.size());
+      }
+      std::ranges::sort(step, {}, [](const Written& written) {
+         return noteOctaveIndex(written.note);
+      });
+      std::vector<NoteOctave>& step_notes = out.steps.emplace_back();
+      std::vector<NoteValue> step_values;
+      for (const Written& written : step)
+      {
+         step_notes.push_back(written.note);
+         step_values.push_back(written.value);
+      }
+      if (values_known)
+      {
+         out.values.push_back(std::move(step_values));
+      }
    }
-   return steps;
+   return out;
 }
 
 Piece readScore(std::string_view text)
@@ -601,10 +810,14 @@ Piece readScore(std::string_view text)
       {
          title = textOf(work->child("work-title"));
       }
+      Steps steps = stepsOf(part.notes);
       return {
          .title = std::move(title),
          .key_signature = keySignatureForFifths(part.fifths.value_or(0)),
-         .steps = stepsOf(part.notes),
+         .steps = std::move(steps.steps),
+         .values = std::move(steps.values),
+         .bar_starts = std::move(steps.bar_starts),
+         .left_out = steps.left_out,
       };
    }
    throw Unreadable{"There are no notes in this score."};

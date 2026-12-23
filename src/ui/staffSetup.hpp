@@ -9,6 +9,7 @@
 #include <SFML/Graphics.hpp>
 
 #include <array>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <optional>
@@ -27,6 +28,15 @@ public:
       // Reads the piece in a file of the list, or returns why it cannot be
       // played.
       std::function<std::expected<Piece, std::string>(const std::string&)> load_piece;
+      // Removes the file of a listed piece. Returns what went wrong, if
+      // anything did.
+      std::function<std::optional<std::string>(const std::string&)> delete_piece;
+      // Gives the file of a listed piece another name, which comes without an
+      // extension. Returns the new file name, or what went wrong.
+      std::function<std::expected<std::string, std::string>(
+         const std::string&, const std::string&)> rename_piece;
+      // Asks for scanned sheet music and turns it into a piece.
+      std::function<void()> import_piece;
       std::function<void()> back;
       std::function<void(const PracticeSelection&)> selection_changed;
       std::function<void(const PracticeOptions&)> options_changed;
@@ -47,6 +57,14 @@ public:
    // list, so it must not be called from a callback of this screen.
    void setPieces(std::vector<std::string> files);
 
+   // Chooses one of the listed pieces and shows a message about it.
+   void choosePiece(const std::string& file, std::string message);
+   // Says something about the pieces until the selection changes.
+   void showPieceMessage(std::string message);
+   // What a running import is doing; nullopt if none runs. Until it has ended
+   // no other can be started.
+   void setImportProgress(const std::optional<std::string>& progress);
+
    // Shows the section, with the mode that was last used in it.
    void showSection(PracticeSection section);
    PracticeSection section() const { return sectionOf(m_selection.mode); }
@@ -60,6 +78,14 @@ public:
    // Moves the list of pieces down by a number of rows, or up if negative.
    // Like setPieces(), not to be called from a callback of this screen.
    void scrollPieces(int rows);
+
+   // Whether a piece is being renamed. All keys then belong to its name:
+   // pass them on with the functions below.
+   bool isEditing() const { return m_renaming.has_value(); }
+   void textEntered(char32_t character);
+   void eraseCharacter();
+   // Renames the piece, or leaves it as it was.
+   void finishEditing(bool save);
 
    void mouseMoved(sf::Vector2f pos) override;
    void mouseDown(sf::Vector2f pos) override;
@@ -87,6 +113,25 @@ private:
    void changeMode(PracticeMode mode);
    // Replaces the piece buttons by those of the rows in view.
    void listPieces();
+   // What the buttons beside a piece do. They only say what was clicked:
+   // it is done after the click, as it replaces the buttons.
+   struct PieceAction
+   {
+      enum class Kind : std::uint8_t
+      {
+         RENAME,
+         DELETE,
+         SAVE,
+         CANCEL
+      };
+      Kind kind;
+      std::string file;
+   };
+   void runPieceAction(const PieceAction& action);
+   void deletePiece(const std::string& file);
+   // Moves the list to where the scroll bar was dragged.
+   void dragScrollBar(float y);
+   void drawPieceList(sf::RenderTarget& target, sf::RenderStates states) const;
    std::size_t firstListedPiece() const;
    // Calls a member function on every visible widget.
    void forEachWidget(void (Interactive::*handler)(sf::Vector2f), sf::Vector2f pos);
@@ -108,14 +153,30 @@ private:
    std::vector<std::string> m_piece_files;
    int m_piece_scroll{0}; // the first row of pieces in view
    ButtonGroup m_pieces; // the pieces in view
-   std::string m_piece_error; // why the chosen piece could not be started
+   // The buttons inside the rows, and what is drawn on each.
+   enum class PieceIcon : std::uint8_t
+   {
+      PENCIL,
+      BIN,
+      TICK,
+      CROSS,
+      QUESTION
+   };
+   std::vector<Button> m_piece_actions;
+   std::vector<PieceIcon> m_piece_icons;
+   std::optional<PieceAction> m_pending_action;
+   std::optional<std::string> m_confirming_delete; // the file that was asked about
+   std::optional<std::string> m_renaming; // the file whose name is edited
+   std::string m_new_name;
+   bool m_dragging_scroll_bar{false};
+   std::string m_piece_message; // such as why the chosen piece could not be started
+   std::optional<std::string> m_import_progress;
+   Button m_import_button;
    Checkbox m_sharps;
    Checkbox m_flats;
    Checkbox m_top_three_strings;
-   Checkbox m_smart;
    Checkbox m_hint_option;
    Checkbox m_sprint;
-   Checkbox m_read_ahead;
    Button m_back_button;
    Button m_start_button;
 

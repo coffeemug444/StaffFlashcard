@@ -18,7 +18,8 @@ inline constexpr float BUTTON_GAP = 8.f;
 enum class ButtonStyle : std::uint8_t
 {
    STANDARD,
-   PRIMARY
+   PRIMARY,
+   DANGER // for what cannot be undone
 };
 
 } // namespace ui

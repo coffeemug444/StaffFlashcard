@@ -6,6 +6,21 @@ void DetectionChannel::setTarget(std::vector<NoteOctave> notes)
 {
    const std::scoped_lock lock{m_mutex};
    m_target.notes = std::move(notes);
+   m_target.follow = false;
+   ++m_target.generation;
+   m_detections.clear();
+   m_attack = false;
+}
+
+void DetectionChannel::follow()
+{
+   const std::scoped_lock lock{m_mutex};
+   if (m_target.follow)
+   {
+      return;
+   }
+   m_target.notes.clear();
+   m_target.follow = true;
    ++m_target.generation;
    m_detections.clear();
    m_attack = false;
@@ -26,7 +41,7 @@ void DetectionChannel::addAttack(std::uint64_t generation)
    }
 }
 
-std::vector<std::vector<NoteOctave>> DetectionChannel::takeDetections()
+std::vector<DetectionChannel::Detection> DetectionChannel::takeDetections()
 {
    const std::scoped_lock lock{m_mutex};
    return std::exchange(m_detections, {});
@@ -38,12 +53,13 @@ DetectionChannel::Target DetectionChannel::target() const
    return m_target;
 }
 
-void DetectionChannel::addDetection(std::uint64_t generation, std::vector<NoteOctave> notes)
+void DetectionChannel::addDetection(
+   std::uint64_t generation, std::vector<NoteOctave> notes, std::vector<NoteOctave> louder)
 {
    const std::scoped_lock lock{m_mutex};
    if (generation == m_target.generation)
    {
-      m_detections.push_back(std::move(notes));
+      m_detections.push_back({.notes = std::move(notes), .louder = std::move(louder)});
    }
 }
 

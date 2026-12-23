@@ -291,7 +291,7 @@ TEST_CASE("reading ahead keeps the next three notes in view")
    PracticeHistory history;
    PracticeSession session{1, history};
    PracticeSession::TimePoint now = START;
-   session.start(positionPractice(1), now, {.read_ahead = true});
+   session.start(positionPractice(1), now);
    REQUIRE(session.queue().size() == 4);
 
    for (int i = 0; i < 50; ++i)
@@ -324,16 +324,13 @@ TEST_CASE("only single notes are read ahead")
 {
    PracticeHistory history;
    PracticeSession session{1, history};
-   session.start(positionPractice(1), START, {.read_ahead = false});
-   CHECK(session.queue().size() == 1);
-   session.start(freeplay(Note::C), START, {.read_ahead = true});
+   session.start(freeplay(Note::C), START);
    CHECK(session.queue().size() == 1);
    const std::array<int, 6> strings = {0, 1, 2, 3, 4, 5};
    const std::array<int, 1> positions = {1};
    session.start(
       ChordPractice{generateChordSets(Note::C, ChordQuality::MAJOR, positions, strings)},
-      START,
-      {.read_ahead = true});
+      START);
    CHECK(session.queue().size() == 1);
    CHECK(session.notes().size() == 3);
 }

@@ -8,6 +8,8 @@ FetchContent_MakeAvailable(doctest)
 
 add_executable(flashcard_tests
     attackDetectorTests.cpp
+    fingeringTests.cpp
+    followerTests.cpp
     main.cpp
     musicTests.cpp
     musicXmlTests.cpp

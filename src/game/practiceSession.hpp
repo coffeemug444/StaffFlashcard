@@ -3,6 +3,7 @@
 #include "game/exercise.hpp"
 #include "game/practiceHistory.hpp"
 #include "game/sessionSummary.hpp"
+#include "music/fingering.hpp"
 #include "music/fretboard.hpp"
 #include "music/note.hpp"
 #include "music/scales.hpp"
@@ -14,6 +15,7 @@
 #include <random>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 // The rules of a running exercise: what to show, and how to react to the notes
@@ -58,15 +60,26 @@ public:
 
    // Returns true if a new target was chosen. Detections that were made for
    // the previous target must then be discarded.
-   bool handleDetection(std::span<const NoteOctave> detected, TimePoint now);
+   //
+   // A piece is followed instead of tested: the detections are the notes that
+   // were struck. Half of the notes of the current step, struck together, move
+   // on to the next. A note of the next step moves on to that one, and the
+   // step that was left out counts as a mistake. Nothing else moves.
+   // louder: while following a piece, the notes that got louder, struck or
+   // not.
+   bool handleDetection(
+      std::span<const NoteOctave> detected, TimePoint now, std::span<const NoteOctave> louder = {});
    // Counts as playing the shown notes correctly, but the answer is not
-   // recorded.
+   // recorded. A piece moves on by one step.
    bool cheat(TimePoint now);
+
    // A note was struck. A target that repeats the previous one is waiting for
    // this, because the previous note may still be ringing.
    void handleAttack();
-
    Phase phase(TimePoint now) const;
+
+   // Whether the exercise is a piece, which is followed.
+   bool follows() const { return std::holds_alternative<Piece>(m_exercise); }
    bool isSprint() const { return m_sprint_start.has_value(); }
    float secondsUntilStart(TimePoint now) const;
    float secondsLeft(TimePoint now) const;
@@ -82,7 +95,7 @@ public:
    const std::string& detail() const { return current().detail; }
    const std::vector<SpelledNote>& notes() const { return current().notes; }
 
-   // The current target, followed by the next ones if reading ahead is on.
+   // The current target, followed by the next ones of single notes or a piece.
    const std::deque<Target>& queue() const { return m_queue; }
    // Whether the next targets are shown too. The queue may still hold only
    // one, at the end of a piece.
@@ -114,7 +127,14 @@ private:
    void chooseTarget(TimePoint now);
    Target chooseNote(const NotePractice& practice);
    Target chooseChord(const ChordPractice& practice);
-   static Target pieceTarget(const Piece& piece, std::size_t step);
+   Target pieceTarget(const Piece& piece, std::size_t step) const;
+   bool followPiece(std::span<const NoteOctave> struck, TimePoint now);
+   // Leaves the current step of a piece. Returns false if it was the last.
+   // Counts the pitches that belong to the current step. Returns true if
+   // enough of it was struck.
+   bool hearStep(std::span<const int> pitches, TimePoint now);
+   bool findPlace(std::span<const int> pitches, TimePoint now);
+   bool leaveStep(TimePoint now, bool missed);
    // Whether a wrong detection is shown, and can count as a mistake: only if
    // one note is asked for, as chords pass through partial matches.
    bool judgesWrongNotes() const;
@@ -134,7 +154,7 @@ private:
    void setFeedback(Feedback feedback, TimePoint now);
    void setIncorrectFeedback(std::span<const NoteOctave> detected, TimePoint now);
    std::size_t randomIndex(std::size_t size);
-   // Prefers slow items if smart practice is on.
+   // Prefers slow items.
    std::discrete_distribution<std::size_t> distributionOver(
       std::span<const std::string> items) const;
 
@@ -147,6 +167,27 @@ private:
    std::deque<Target> m_queue{Target{}}; // never empty; the front is current
    bool m_queue_grew{false};
    std::size_t m_next_step{0}; // of a piece: the first one not yet in the queue
+   std::vector<std::vector<FretPlace>> m_fingering; // of a piece: where to play each step
+   // While following: the pitches of the step that was played last.
+   std::vector<int> m_left_pitches;
+   // Whether a note of the next step was heard, and when.
+   bool m_next_doubted{false};
+   TimePoint m_doubt_time{};
+   std::vector<int> m_doubt_pitches; // those notes
+   // While following: the pitches of the current step that were struck, with
+   // when that was.
+   std::vector<std::pair<int, TimePoint>> m_struck_pitches;
+   // And those that got louder, struck or not.
+   std::vector<std::pair<int, TimePoint>> m_louder_pitches;
+   // While following: how many steps in a row were heard up to a step that
+   // is further on, and when the last of them was.
+   struct Trail
+   {
+      std::size_t step;
+      int length;
+      TimePoint time;
+   };
+   std::vector<Trail> m_trails;
    bool m_piece_finished{false};
    bool m_cheated{false};
    // A wrong note counts as a mistake once it was clearly played.

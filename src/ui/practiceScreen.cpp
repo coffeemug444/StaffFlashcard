@@ -25,5 +25,9 @@ void PracticeScreen::draw(sf::RenderTarget& target, sf::RenderStates /*states*/)
       .arrival = m_reacting_notes.arrival(m_now),
    };
    m_staff_view.draw(target, m_session, style, m_now);
-   m_reacting_notes.drawDeparture(target, m_now);
+   // The notes of a piece stay on their sheet.
+   if (not m_session.follows())
+   {
+      m_reacting_notes.drawDeparture(target, m_now);
+   }
 }

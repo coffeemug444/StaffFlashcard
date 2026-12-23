@@ -18,5 +18,10 @@ void drawRoundedRect(
 
 // A check mark that fits the box.
 void drawTick(sf::RenderTarget& target, const sf::FloatRect& box, sf::Color color);
+// More icons that fit a box: a cross, a pencil for renaming, and a bin for
+// deleting.
+void drawCross(sf::RenderTarget& target, const sf::FloatRect& box, sf::Color color);
+void drawPencil(sf::RenderTarget& target, const sf::FloatRect& box, sf::Color color);
+void drawBin(sf::RenderTarget& target, const sf::FloatRect& box, sf::Color color);
 
 } // namespace ui

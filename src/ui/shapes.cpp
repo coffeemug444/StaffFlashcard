@@ -49,22 +49,72 @@ void drawRoundedRect(
    target.draw(shape);
 }
 
+namespace
+{
+
+// A line between two points of the box, which are given as shares of its
+// size, as is the thickness.
+void drawStroke(
+   sf::RenderTarget& target,
+   const sf::FloatRect& box,
+   sf::Vector2f from,
+   sf::Vector2f to,
+   float thickness,
+   sf::Color color)
+{
+   const sf::Vector2f start = box.position + box.size.componentWiseMul(from);
+   const sf::Vector2f stroke = box.size.componentWiseMul(to - from);
+   const float width = thickness * box.size.x;
+   sf::RectangleShape line{{stroke.length() + width, width}};
+   line.setOrigin({width / 2.f, width / 2.f});
+   line.setPosition(start);
+   line.setRotation(stroke.angle());
+   line.setFillColor(color);
+   target.draw(line);
+}
+
+} // namespace
+
 void drawTick(sf::RenderTarget& target, const sf::FloatRect& box, sf::Color color)
 {
-   constexpr std::array<sf::Vector2f, 3> CORNERS = {{{0.27f, 0.53f}, {0.43f, 0.69f}, {0.74f, 0.33f}}};
    constexpr float THICKNESS = 0.11f;
-   for (std::size_t i = 0; i + 1 < CORNERS.size(); ++i)
+   drawStroke(target, box, {0.27f, 0.53f}, {0.43f, 0.69f}, THICKNESS, color);
+   drawStroke(target, box, {0.43f, 0.69f}, {0.74f, 0.33f}, THICKNESS, color);
+}
+
+void drawCross(sf::RenderTarget& target, const sf::FloatRect& box, sf::Color color)
+{
+   constexpr float THICKNESS = 0.11f;
+   drawStroke(target, box, {0.3f, 0.3f}, {0.7f, 0.7f}, THICKNESS, color);
+   drawStroke(target, box, {0.7f, 0.3f}, {0.3f, 0.7f}, THICKNESS, color);
+}
+
+void drawPencil(sf::RenderTarget& target, const sf::FloatRect& box, sf::Color color)
+{
+   // The shaft, the end that is set off from it, and the point.
+   drawStroke(target, box, {0.36f, 0.64f}, {0.62f, 0.38f}, 0.2f, color);
+   drawStroke(target, box, {0.72f, 0.28f}, {0.74f, 0.26f}, 0.2f, color);
+   sf::ConvexShape point{3};
+   const std::array<sf::Vector2f, 3> corners = {{{0.17f, 0.83f}, {0.22f, 0.6f}, {0.4f, 0.78f}}};
+   for (std::size_t i = 0; i < corners.size(); ++i)
    {
-      const sf::Vector2f start = box.position + box.size.componentWiseMul(CORNERS.at(i));
-      const sf::Vector2f stroke = box.size.componentWiseMul(CORNERS.at(i + 1) - CORNERS.at(i));
-      const float thickness = THICKNESS * box.size.x;
-      sf::RectangleShape line{{stroke.length() + thickness, thickness}};
-      line.setOrigin({thickness / 2.f, thickness / 2.f});
-      line.setPosition(start);
-      line.setRotation(stroke.angle());
-      line.setFillColor(color);
-      target.draw(line);
+      point.setPoint(i, box.position + box.size.componentWiseMul(corners.at(i)));
    }
+   point.setFillColor(color);
+   target.draw(point);
+}
+
+void drawBin(sf::RenderTarget& target, const sf::FloatRect& box, sf::Color color)
+{
+   constexpr float THICKNESS = 0.08f;
+   // The lid with its handle, the sides and the bottom, and two ribs.
+   drawStroke(target, box, {0.2f, 0.3f}, {0.8f, 0.3f}, THICKNESS, color);
+   drawStroke(target, box, {0.41f, 0.19f}, {0.59f, 0.19f}, THICKNESS, color);
+   drawStroke(target, box, {0.28f, 0.3f}, {0.33f, 0.83f}, THICKNESS, color);
+   drawStroke(target, box, {0.72f, 0.3f}, {0.67f, 0.83f}, THICKNESS, color);
+   drawStroke(target, box, {0.33f, 0.83f}, {0.67f, 0.83f}, THICKNESS, color);
+   drawStroke(target, box, {0.43f, 0.44f}, {0.44f, 0.7f}, THICKNESS, color);
+   drawStroke(target, box, {0.57f, 0.44f}, {0.56f, 0.7f}, THICKNESS, color);
 }
 
 } // namespace ui

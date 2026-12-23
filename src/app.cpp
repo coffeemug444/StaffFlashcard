@@ -193,11 +193,47 @@ std::expected<Piece, std::string> loadPiece(const std::string& file_name)
    text.resize(static_cast<std::size_t>(file.gcount()));
 
    std::expected<Piece, std::string> piece = readMusicXml(text);
-   if (piece.has_value() and piece->title.empty())
+   // The name in the list, which can be changed there, and not what the file
+   // calls itself.
+   if (piece.has_value())
    {
       piece->title = path.stem().string();
    }
    return piece;
+}
+
+std::optional<std::string> deletePiece(const std::string& file_name)
+{
+   std::error_code error;
+   if (not std::filesystem::remove(appFile(PIECE_DIRECTORY) / file_name, error) or error)
+   {
+      return "Could not delete " + file_name + ".";
+   }
+   return std::nullopt;
+}
+
+std::expected<std::string, std::string> renamePiece(
+   const std::string& file_name, const std::string& name)
+{
+   const std::filesystem::path directory = appFile(PIECE_DIRECTORY);
+   const std::string renamed = name + std::filesystem::path{file_name}.extension().string();
+   // A name is a name in the pieces folder, and nothing else.
+   if (name.empty() or name.front() == '.'
+       or std::filesystem::path{renamed}.filename().string() != renamed)
+   {
+      return std::unexpected{"That name cannot be used for a file."};
+   }
+   std::error_code error;
+   if (std::filesystem::exists(directory / renamed, error))
+   {
+      return std::unexpected{"There is a piece with that name already."};
+   }
+   std::filesystem::rename(directory / file_name, directory / renamed, error);
+   if (error)
+   {
+      return std::unexpected{"Could not rename " + file_name + "."};
+   }
+   return renamed;
 }
 
 void saveSelection(const PracticeSelection& selection)
@@ -236,6 +272,9 @@ App::App()
               startExercise(std::move(exercise), std::move(name));
            },
            .load_piece = loadPiece,
+           .delete_piece = deletePiece,
+           .rename_piece = renamePiece,
+           .import_piece = [this] { m_importer.start(); },
            .back = [this] { showHome(); },
            .selection_changed = saveSelection,
            .options_changed =
@@ -270,6 +309,7 @@ void App::run()
       {
          break;
       }
+      updateImport();
       if (m_stage == Stage::RUNNING)
       {
          updateSession();
@@ -358,6 +398,11 @@ void App::pollEvents()
       {
          handleKeyPressed(*key);
       }
+      else if (const auto* text = event->getIf<sf::Event::TextEntered>();
+               text != nullptr and m_stage == Stage::PRACTICE_SETUP)
+      {
+         m_staff_setup.textEntered(text->unicode);
+      }
       else if (const auto* wheel = event->getIf<sf::Event::MouseWheelScrolled>();
                wheel != nullptr and m_stage == Stage::PRACTICE_SETUP
                and wheel->wheel == sf::Mouse::Wheel::Vertical)
@@ -392,6 +437,18 @@ void App::sendToWidgets(void (Interactive::*handler)(sf::Vector2f), sf::Vector2i
 
 void App::handleKeyPressed(const sf::Event::KeyPressed& event)
 {
+   // While a piece is renamed, the keys are for its name.
+   if (m_stage == Stage::PRACTICE_SETUP and m_staff_setup.isEditing())
+   {
+      switch (event.code)
+      {
+      case sf::Keyboard::Key::Enter: m_staff_setup.finishEditing(true); break;
+      case sf::Keyboard::Key::Escape: m_staff_setup.finishEditing(false); break;
+      case sf::Keyboard::Key::Backspace: m_staff_setup.eraseCharacter(); break;
+      default: break;
+      }
+      return;
+   }
    if ((m_stage == Stage::PRACTICE_SETUP or m_stage == Stage::HOME)
        and handleSetupKey(event.code))
    {
@@ -745,6 +802,29 @@ void App::finishExercise()
    m_stage = Stage::SUMMARY;
 }
 
+void App::updateImport()
+{
+   m_staff_setup.setImportProgress(m_importer.progress());
+   const std::optional<PieceImporter::Result> result = m_importer.takeResult();
+   if (not result.has_value())
+   {
+      return;
+   }
+   m_staff_setup.setImportProgress(std::nullopt);
+   m_staff_setup.setPieces(listPieces());
+   if (not result->message.empty())
+   {
+      m_staff_setup.showPieceMessage(result->message);
+   }
+   if (not result->file.empty())
+   {
+      m_staff_setup.choosePiece(
+         result->file,
+         result->message.empty() ? "Imported. Compare it with the paper before you rely on it."
+                                 : result->message);
+   }
+}
+
 void App::updateSession()
 {
    if (m_session.phase(Clock::now()) == PracticeSession::Phase::FINISHED)
@@ -756,12 +836,15 @@ void App::updateSession()
    {
       m_session.handleAttack();
    }
-   for (const std::vector<NoteOctave>& detected : m_channel.takeDetections())
+   for (const DetectionChannel::Detection& detection : m_channel.takeDetections())
    {
-      if (m_session.handleDetection(detected, Clock::now()))
+      if (m_session.handleDetection(detection.notes, Clock::now(), detection.louder))
       {
          publishTarget();
-         break; // the remaining detections were for the previous target
+         if (not m_session.follows())
+         {
+            break; // the remaining detections were for the previous target
+         }
       }
    }
 }
@@ -776,7 +859,14 @@ void App::cheat()
 
 void App::publishTarget()
 {
-   m_channel.setTarget(m_session.target());
+   if (m_session.follows())
+   {
+      m_channel.follow();
+   }
+   else
+   {
+      m_channel.setTarget(m_session.target());
+   }
 }
 
 Interactive& App::currentScreen()

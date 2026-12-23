@@ -63,6 +63,7 @@ add_library(flashcard_core STATIC
     src/game/sessionSummary.cpp
     src/game/settings.cpp
     src/music/chords.cpp
+    src/music/fingering.cpp
     src/music/fretboard.cpp
     src/music/intervals.cpp
     src/music/musicXml.cpp
@@ -78,7 +79,9 @@ add_executable(StaffFlashcard
     src/main.cpp
     src/app.cpp
     src/audio/audioProcessor.cpp
+    src/pieceImporter.cpp
     src/platform/appPaths.cpp
+    src/platform/process.cpp
     src/ui/audioSetup.cpp
     src/ui/buttonGroup.cpp
     src/ui/clickable.cpp
@@ -97,10 +100,20 @@ add_executable(StaffFlashcard
 target_link_libraries(StaffFlashcard PRIVATE
     flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
 
+# Says what the app would make of a MusicXML file; used by tools/scan_to_piece.py.
+add_executable(piece-info src/tools/pieceInfo.cpp)
+target_link_libraries(piece-info PRIVATE flashcard_core)
+
+# Follows a piece through a recording as the app would; for working on the detection.
+add_executable(follow-recording src/tools/followRecording.cpp)
+target_link_libraries(follow-recording PRIVATE flashcard_core)
+
 if(WIN32)
     set_target_properties(StaffFlashcard PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
+# The app's import button runs this.
+configure_file("${CMAKE_SOURCE_DIR}/tools/scan_to_piece.py" "${CMAKE_BINARY_DIR}/bin/scan_to_piece.py" COPYONLY)
 configure_file("${CMAKE_SOURCE_DIR}/resource/font.ttf" "${CMAKE_BINARY_DIR}/bin/font.ttf" COPYONLY)
 
 if(BUILD_TESTING)

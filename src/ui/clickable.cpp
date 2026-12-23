@@ -132,8 +132,9 @@ const theme::ButtonColors& Clickable::colors() const
    {
       return theme.disabled;
    }
-   const theme::ButtonPalette& palette =
-      m_style == ui::ButtonStyle::PRIMARY ? theme.primary : theme.standard;
+   const theme::ButtonPalette& palette = m_style == ui::ButtonStyle::PRIMARY ? theme.primary
+      : m_style == ui::ButtonStyle::DANGER ? theme.danger
+      : theme.standard;
    if (m_pressing)
    {
       return palette.pressing;

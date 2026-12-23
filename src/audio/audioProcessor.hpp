@@ -8,6 +8,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
+#include <span>
 #include <vector>
 
 // Records from the selected device, runs the detector or the tuner's pitch
@@ -22,10 +24,12 @@ private:
    // onStart runs before recording begins; onProcessSamples on the audio thread.
    bool onStart() override;
    bool onProcessSamples(const std::int16_t* samples, std::size_t sample_count) override;
+   void analyse(std::span<const std::int16_t> window);
 
    DetectionChannel& m_channel;
    NoteDetector m_detector;
    AttackDetector m_attack_detector;
    std::vector<std::int16_t> m_buffer;
-   std::size_t m_pending_samples{0};
+   std::size_t m_pending_samples{0}; // not yet at the end of a window
+   std::ofstream m_recording;
 };
