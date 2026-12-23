@@ -1,5 +1,7 @@
 #include "music/chords.hpp"
-#include "music/types.hpp"
+#include "music/fretboard.hpp"
+#include "music/note.hpp"
+#include "music/scales.hpp"
 
 #include <doctest/doctest.h>
 
@@ -14,9 +16,6 @@
 namespace
 {
 
-constexpr std::array ROOT_NOTES = {
-   Note::C, Note::Cs, Note::D, Note::Eb, Note::E, Note::F,
-   Note::Fs, Note::G, Note::Ab, Note::A, Note::Bb, Note::B};
 constexpr std::array KEYS = {
    Key::MAJOR, Key::MINOR, Key::MAJOR_PENTATONIC, Key::MINOR_PENTATONIC};
 constexpr std::array<int, 6> ALL_STRINGS = {0, 1, 2, 3, 4, 5};
@@ -27,7 +26,7 @@ std::string spelled(const std::vector<Note>& notes)
    std::string out;
    for (const Note note : notes)
    {
-      out += (out.empty() ? "" : " ") + format_as(note);
+      out += (out.empty() ? "" : " ") + std::string{noteName(note)};
    }
    return out;
 }
@@ -66,6 +65,24 @@ TEST_CASE("scales are spelled with one letter per degree")
    CHECK_THROWS(getNotesForKey(Note::Gs, Key::MAJOR));
 }
 
+TEST_CASE("scale practice only asks for playable notes")
+{
+   for (const Note root : ROOT_NOTES)
+   {
+      for (const Key key : KEYS)
+      {
+         for (const NoteOctave& note : noteOctavesForKey(root, key))
+         {
+            CHECK(noteOctaveIndex(note) >= 0);
+            CHECK(mapNoteToStaffIndex(note) <= MAX_STAFF_POSITION);
+         }
+      }
+   }
+   const std::vector<NoteOctave> eb_major = noteOctavesForKey(Note::Eb, Key::MAJOR);
+   CHECK_FALSE(std::ranges::contains(eb_major, NoteOctave{Note::Eb, 0}));
+   CHECK(std::ranges::contains(eb_major, NoteOctave{Note::Eb, 3}));
+}
+
 TEST_CASE("key signatures")
 {
    CHECK(keySignatureForKey(Note::C, Key::MAJOR).positions.empty());
@@ -98,7 +115,7 @@ TEST_CASE("notes are respelled for the key")
       const KeySignature signature = keySignatureForKey(root, Key::MAJOR);
       for (int index = 0; index < 37; ++index)
       {
-         const NoteOctave detected = noteAtStringFret(0, index, mapIndexToNote((index + 7) % 12));
+         const NoteOctave detected = noteAtIndex(index, chromaticNote((index + 7) % 12));
          CHECK(noteOctaveIndex(spellNoteInKey(detected, signature).note) == index);
       }
    }
@@ -108,7 +125,7 @@ TEST_CASE("string and position notes are playable where they claim to be")
 {
    for (const int string : ALL_STRINGS)
    {
-      const int open = openStringNoteIndex(string);
+      const int open = pitchAtFret(string, 0);
       std::set<int> pitches;
       for (const NoteOctave& note : noteOctavesForString(string))
       {
@@ -122,11 +139,12 @@ TEST_CASE("string and position notes are playable where they claim to be")
    {
       for (const NoteOctave& note : noteOctavesForPosition(position))
       {
-         const int fret = fretOfNote(note, position);
-         CHECK((fret == 0 ? position == 1 : (fret >= position and fret < position + 4)));
+         const std::optional<int> fret = fretOfNote(note, position);
+         REQUIRE(fret.has_value());
+         CHECK((*fret == 0 ? position == 1 : (*fret >= position and *fret < position + 4)));
       }
    }
-   CHECK(fretOfNote({Note::E, 0}, 5) == -1);
+   CHECK_FALSE(fretOfNote({Note::E, 0}, 5).has_value());
 }
 
 TEST_CASE("every root and quality is spellable with single accidentals")
@@ -158,21 +176,21 @@ TEST_CASE("chord voicings contain each chord tone once within the position")
          for (const int position : ALL_POSITIONS)
          {
             const std::array<int, 1> only_position = {position};
-            for (const NoteSet& set :
+            for (const ChordSet& set :
                  generateChordSets(root, quality, only_position, ALL_STRINGS))
             {
                REQUIRE_FALSE(set.chords.empty());
                for (const Chord& chord : set.chords)
                {
                   std::set<int> voiced;
-                  for (const NoteOctave& note : chord.notes)
+                  for (const NoteOctave& note : chord)
                   {
                      voiced.insert(toneIndex(note.note));
-                     REQUIRE(fretOfNote(note, position) >= 0);
+                     REQUIRE(fretOfNote(note, position).has_value());
                      REQUIRE(mapNoteToStaffIndex(note) >= 0);
                      REQUIRE(mapNoteToStaffIndex(note) <= MAX_STAFF_POSITION);
                   }
-                  REQUIRE(chord.notes.size() == tones.size());
+                  REQUIRE(chord.size() == tones.size());
                   REQUIRE(voiced == tones);
                }
             }

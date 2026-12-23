@@ -183,7 +183,7 @@ void Staff::setRandomNote()
          }
          {
             std::lock_guard lock{m_mutex};
-            m_current_notes = chord.notes;
+            m_current_notes = chord;
          }
          std::ranges::rotate(prev_chords, std::prev(prev_chords.end()));
          prev_chords.front() = chord;
@@ -205,7 +205,7 @@ void Staff::setRandomNote()
       {
          continue; // too recent
       }
-      if (notesAreEnharmonic(current_note.note, last_note.note))
+      if (toneIndex(current_note.note) == toneIndex(last_note.note))
       {
          continue;
       }
@@ -213,8 +213,8 @@ void Staff::setRandomNote()
       const std::optional<int> position = fretPositionFromName(note_set.name);
       if (position.has_value())
       {
-         const int last_fret = fretOfNote(last_note, *position);
-         const int current_fret = fretOfNote(current_note, *position);
+         const std::optional<int> last_fret = fretOfNote(last_note, *position);
+         const std::optional<int> current_fret = fretOfNote(current_note, *position);
          if (last_fret == current_fret)
          {
             continue; // don't have two notes on the same fret in a row

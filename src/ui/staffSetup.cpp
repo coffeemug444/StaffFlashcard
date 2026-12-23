@@ -17,7 +17,6 @@ namespace
 
 constexpr const char* SAVED_SELECTION_FILE = "saved_selection.dat";
 
-constexpr std::array<int, 4> ALL_OCTAVES = {0, 1, 2, 3};
 constexpr std::array<const char*, 6> STRING_NAMES = {"E", "A", "D", "G", "B", "e"};
 
 struct RootSpec
@@ -321,7 +320,7 @@ StaffSetup::StaffSetup(
          + (static_cast<float>(row_count - 1) * TRIAD_QUALITY_GAP);
       const float row_start = centeredRowStart(row_width);
       m_quality_buttons.emplace_back(
-         chordQualityButtonLabel(quality),
+         std::string{chordQualityButtonLabel(quality)},
          sf::Vector2f{TRIAD_QUALITY_BUTTON_WIDTH, ui::BUTTON_HEIGHT});
       m_quality_buttons.back().setPosition({
          row_start
@@ -776,9 +775,8 @@ void StaffSetup::useSelectedScales()
             continue;
          }
          const RootSpec& root = ROOTS.at(root_index);
-         const std::vector<Note> scale_notes = getNotesForKey(root.note, scale.key);
          note_sets.push_back({
-            .notes=notesInOctaves(scale_notes, ALL_OCTAVES),
+            .notes=noteOctavesForKey(root.note, scale.key),
             .name=std::string{root.label} + " " + scale.name,
             .chords={},
             .detail={},
@@ -810,9 +808,8 @@ void StaffSetup::useSelectedFreeplay()
             continue;
          }
          const RootSpec& root = ROOTS.at(root_index);
-         const std::vector<Note> scale_notes = getNotesForKey(root.note, scale.key);
          m_pick_notes({NoteSet{
-            .notes=notesInOctaves(scale_notes, ALL_OCTAVES),
+            .notes=noteOctavesForKey(root.note, scale.key),
             .name=std::string{root.label} + " " + scale.name,
             .chords={},
             .detail="Freeplay",
@@ -929,12 +926,17 @@ std::vector<NoteSet> StaffSetup::generateSelectedChords() const
       }
       for (const RootSpec& root : ROOTS)
       {
-         std::vector<NoteSet> sets =
-            generateChordSets(root.note, quality, positions, strings);
-         result.insert(
-            result.end(),
-            std::make_move_iterator(sets.begin()),
-            std::make_move_iterator(sets.end()));
+         for (ChordSet& set : generateChordSets(root.note, quality, positions, strings))
+         {
+            result.push_back({
+               .notes={},
+               .name=std::move(set.name),
+               .chords=std::move(set.chords),
+               .detail=std::move(set.detail),
+               .freeplay=false,
+               .key_signature=std::nullopt,
+            });
+         }
       }
    }
    return result;

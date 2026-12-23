@@ -1,9 +1,10 @@
 #pragma once
 
-#include "music/types.hpp"
+#include "music/note.hpp"
 
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 enum class ChordQuality
@@ -19,22 +20,30 @@ enum class ChordQuality
    DIMINISHED_SEVENTH,
 };
 
+// A playable voicing: one note per string, from the lowest string up.
+using Chord = std::vector<NoteOctave>;
+
+// The voicings of one chord in one fret position on one set of strings.
+struct ChordSet
+{
+   std::string name;
+   std::string detail;
+   std::vector<Chord> chords;
+};
+
 std::span<const ChordQuality> allChordQualities();
 
-const char* chordQualityButtonLabel(ChordQuality quality);
-const char* chordQualityName(ChordQuality quality);
+std::string_view chordQualityButtonLabel(ChordQuality quality);
+std::string_view chordQualityName(ChordQuality quality);
 int chordToneCount(ChordQuality quality);
 
-// Chooses an enharmonic spelling of the root that lets every chord degree be
-// spelled with at most one sharp or flat.
-Note spellChordRoot(Note root, ChordQuality quality);
+// Spells the chord from its root up. The root may be respelled enharmonically
+// so that every degree needs at most one sharp or flat.
 std::vector<Note> spellChord(Note root, ChordQuality quality);
 
-// Generates every playable voicing of the selected chord in the selected
-// positions (1..9), using only strings in the selected string list (0..5).
-// Each returned NoteSet corresponds to one position/string-combination pair
-// that contains at least one voicing.
-std::vector<NoteSet> generateChordSets(
+// Generates every playable voicing of the chord in the given positions, using
+// only the given strings. Position/string combinations without one are omitted.
+std::vector<ChordSet> generateChordSets(
    Note root,
    ChordQuality quality,
    std::span<const int> positions,

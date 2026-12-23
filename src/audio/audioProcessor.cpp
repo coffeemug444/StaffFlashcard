@@ -173,7 +173,7 @@ NoteOctave noteOctaveFromDetectorIndex(int note_index)
 {
    const int wrapped = ((note_index % NOTE_BIN_COUNT) + NOTE_BIN_COUNT)
                        % NOTE_BIN_COUNT;
-   const Note note = mapIndexToNote(wrapped);
+   const Note note = chromaticNote(wrapped);
    const int chromatic_offset = (wrapped + 5) % NOTE_BIN_COUNT;
    const int octave = (note_index - 7 - chromatic_offset) / NOTE_BIN_COUNT;
    return {note, octave};
@@ -413,7 +413,7 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
          detected.size());
       for (const NoteOctave& note : detected)
       {
-         std::clog << std::format("  Detected: {}{}\n", format_as(note.note), note.octave);
+         std::clog << std::format("  Detected: {}{}\n", noteName(note.note), note.octave);
       }
 #endif
 
@@ -467,7 +467,7 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
    std::clog << std::format(
       "{} note: {}{}, power: {}, ratio: {:.2f}\n",
       note_is_checkable ? "Accepted" : "Rejected",
-      format_as(detected_note.note),
+      noteName(detected_note.note),
       detected_note.octave,
       best_power,
       ratio);

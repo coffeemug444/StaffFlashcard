@@ -49,7 +49,9 @@ endif()
 # this library so that it stays testable.
 add_library(flashcard_core STATIC
     src/music/chords.cpp
-    src/music/types.cpp)
+    src/music/fretboard.cpp
+    src/music/note.cpp
+    src/music/scales.cpp)
 target_include_directories(flashcard_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(flashcard_core PUBLIC flashcard_options)
 if(STAFF_AUDIO_DEBUG)
