@@ -11,6 +11,8 @@
 class StaffView
 {
 public:
+   StaffView();
+
    void draw(
       sf::RenderTarget& target,
       const PracticeSession& session,
@@ -27,14 +29,15 @@ private:
       sf::RenderTarget& target,
       std::span<const SpelledNote> notes,
       sf::Color color);
-   static void drawGlow(
+   void drawGlow(
       sf::RenderTarget& target,
       const std::vector<NoteOctave>& notes,
-      float intensity);
+      float intensity) const;
    void drawGhosts(
       sf::RenderTarget& target,
       std::span<const SpelledNote> notes,
       float intensity) const;
 
+   sf::Texture m_glow_texture; // white, tinted when drawn
    mutable sf::RenderTexture m_ghost_texture;
 };

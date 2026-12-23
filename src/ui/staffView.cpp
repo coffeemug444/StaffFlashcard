@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -47,7 +48,7 @@ constexpr float HINT_TOP = 584.f;
 constexpr float SECOND_HINT_TOP = 606.f;
 
 constexpr float GHOST_ALPHA = 90.f;
-constexpr float PARTIAL_MATCH_INTENSITY = 0.65f;
+constexpr sf::Vector2f GLOW_TEXTURE_SIZE{200.f, 180.f};
 
 const sf::String NOTE_GLYPH = sf::String{' '} + sf::String{glyphs::WHOLE_NOTE};
 
@@ -135,7 +136,104 @@ std::vector<float> noteOffsets(std::span<const NoteOctave> notes)
    return offsets;
 }
 
+// Blurs a row-major image along one axis. Pixels outside it are empty.
+std::vector<float> blur(
+   const std::vector<float>& pixels,
+   sf::Vector2i size,
+   sf::Vector2i direction,
+   float sigma)
+{
+   const int radius = static_cast<int>(std::ceil(3.f * sigma));
+   std::vector<float> kernel;
+   float total = 0.f;
+   for (int i = -radius; i <= radius; ++i)
+   {
+      const float distance = static_cast<float>(i) / sigma;
+      kernel.push_back(std::exp(-0.5f * distance * distance));
+      total += kernel.back();
+   }
+
+   std::vector<float> out(pixels.size(), 0.f);
+   for (int y = 0; y < size.y; ++y)
+   {
+      for (int x = 0; x < size.x; ++x)
+      {
+         float sum = 0.f;
+         for (int i = -radius; i <= radius; ++i)
+         {
+            const sf::Vector2i source = sf::Vector2i{x, y} + (direction * i);
+            if (source.x >= 0 and source.x < size.x and source.y >= 0 and source.y < size.y)
+            {
+               sum += kernel.at(i + radius) * pixels.at((source.y * size.x) + source.x);
+            }
+         }
+         out.at((y * size.x) + x) = sum / total;
+      }
+   }
+   return out;
+}
+
+// A white note head blurred at several widths: bright next to the note, with
+// a wide, smooth falloff.
+sf::Texture makeGlowTexture()
+{
+   struct Layer
+   {
+      float sigma;
+      float strength;
+   };
+   constexpr std::array<Layer, 3> LAYERS = {{{4.f, 0.45f}, {10.f, 0.5f}, {20.f, 0.6f}}};
+
+   const sf::Vector2u size{GLOW_TEXTURE_SIZE};
+   sf::RenderTexture canvas{size};
+   canvas.clear(sf::Color::Transparent);
+   sf::Text head = makeGlyph(NOTE_GLYPH, GLYPH_SIZE, sf::Color::White);
+   head.setPosition((GLOW_TEXTURE_SIZE / 2.f) - NOTE_CENTER);
+   canvas.draw(head);
+   canvas.display();
+   const sf::Image note = canvas.getTexture().copyToImage();
+
+   std::vector<float> shape;
+   for (unsigned y = 0; y < size.y; ++y)
+   {
+      for (unsigned x = 0; x < size.x; ++x)
+      {
+         shape.push_back(static_cast<float>(note.getPixel({x, y}).a) / 255.f);
+      }
+   }
+
+   std::vector<float> glow(shape.size(), 0.f);
+   const sf::Vector2i signed_size{size};
+   for (const Layer& layer : LAYERS)
+   {
+      const std::vector<float> blurred = blur(
+         blur(shape, signed_size, {1, 0}, layer.sigma), signed_size, {0, 1}, layer.sigma);
+      for (std::size_t i = 0; i < glow.size(); ++i)
+      {
+         glow.at(i) += layer.strength * blurred.at(i);
+      }
+   }
+
+   sf::Image image{size, sf::Color::White};
+   for (unsigned y = 0; y < size.y; ++y)
+   {
+      for (unsigned x = 0; x < size.x; ++x)
+      {
+         const float alpha = std::min(glow.at((y * size.x) + x), 1.f);
+         image.setPixel({x, y}, withAlpha(sf::Color::White, std::round(255.f * alpha)));
+      }
+   }
+   sf::Texture texture{image};
+   texture.setSmooth(true);
+   return texture;
+}
+
 } // namespace
+
+StaffView::StaffView()
+   : m_glow_texture{makeGlowTexture()}
+{
+}
 
 void StaffView::draw(
    sf::RenderTarget& target,
@@ -164,7 +262,7 @@ void StaffView::draw(
       }
       else
       {
-         drawGlow(target, session.matchedNotes(), intensity * PARTIAL_MATCH_INTENSITY);
+         drawGlow(target, session.matchedNotes(), intensity);
          drawGhosts(target, session.ghostNotes(), intensity);
       }
    }
@@ -260,30 +358,16 @@ void StaffView::drawNotes(
 void StaffView::drawGlow(
    sf::RenderTarget& target,
    const std::vector<NoteOctave>& notes,
-   float intensity)
+   float intensity) const
 {
-   struct GlowPass
-   {
-      float thickness;
-      float alpha;
-   };
-   constexpr std::array<GlowPass, 3> GLOW_PASSES = {{
-      {12.f, 24.f},
-      {7.f, 42.f},
-      {3.f, 76.f},
-   }};
-
    const std::vector<float> offsets = noteOffsets(notes);
-   sf::Text glow = makeGlyph(NOTE_GLYPH, GLYPH_SIZE, sf::Color::Transparent);
+   sf::Sprite glow{m_glow_texture};
+   glow.setOrigin(GLOW_TEXTURE_SIZE / 2.f);
+   glow.setColor(withAlpha(theme::current().glow, 255.f * intensity));
    for (std::size_t i = 0; i < notes.size(); ++i)
    {
-      glow.setPosition(notePosition(notes.at(i), offsets.at(i)) - NOTE_CENTER);
-      for (const GlowPass& pass : GLOW_PASSES)
-      {
-         glow.setOutlineThickness(pass.thickness * ui::TEXT_OVERSAMPLING);
-         glow.setOutlineColor(withAlpha(theme::current().glow, pass.alpha * intensity));
-         target.draw(glow);
-      }
+      glow.setPosition(notePosition(notes.at(i), offsets.at(i)));
+      target.draw(glow);
    }
 }
 
