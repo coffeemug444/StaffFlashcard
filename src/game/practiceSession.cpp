@@ -16,6 +16,8 @@ constexpr int CORRECT_GUESSES_TO_ADVANCE = 3;
 // A ringing note drops out now and then, and may be misheard for a moment.
 constexpr auto RINGING_PAUSE = 500ms;
 constexpr int OTHER_DETECTIONS_TO_STOP_RINGING = 3;
+// As many as a right note needs, so that a stray detection is no mistake.
+constexpr int WRONG_DETECTIONS_FOR_MISTAKE = 3;
 constexpr Milliseconds FEEDBACK_HOLD = 120ms;
 constexpr Milliseconds FEEDBACK_FADE = 220ms;
 
@@ -25,6 +27,8 @@ constexpr auto SPRINT_COUNTDOWN = 3s;
 constexpr auto SPRINT_DURATION = 60s;
 
 constexpr std::size_t RECENT_COUNT = 3;
+// The current note and the ones after it.
+constexpr std::size_t READ_AHEAD_LENGTH = 4;
 // Small selections may not contain a target that satisfies every preference.
 constexpr int MAX_CHOICE_ATTEMPTS = 500;
 
@@ -76,8 +80,7 @@ void PracticeSession::start(Exercise exercise, TimePoint now, PracticeOptions op
    m_options = options;
    m_answers.clear();
    m_target_number = 0;
-   m_notes.clear();
-   m_places.clear();
+   m_queue.clear();
    m_recent_notes.clear();
    m_recent_chords.clear();
 
@@ -102,11 +105,12 @@ bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, Time
    }
 
    const bool correct = pitchSet(detected) == pitchSet(target());
+   const bool wrong = not correct and not isPreviousNoteRinging(detected, now);
    if (correct)
    {
       setFeedback(Feedback::CORRECT, now);
    }
-   else if (not isPreviousNoteRinging(detected, now))
+   else if (wrong)
    {
       setIncorrectFeedback(detected, now);
    }
@@ -114,6 +118,15 @@ bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, Time
    if (now < m_accept_guesses_from)
    {
       return false;
+   }
+
+   if (wrong)
+   {
+      noteWrongDetection(detected);
+   }
+   else
+   {
+      m_wrong_detections = 0;
    }
 
    m_correct_guesses = correct ? m_correct_guesses + 1 : 0;
@@ -168,7 +181,7 @@ std::vector<NoteOctave> PracticeSession::target() const
    std::vector<NoteOctave> out;
    if (not std::holds_alternative<Freeplay>(m_exercise))
    {
-      std::ranges::transform(m_notes, std::back_inserter(out), &SpelledNote::note);
+      std::ranges::transform(notes(), std::back_inserter(out), &SpelledNote::note);
    }
    return out;
 }
@@ -185,7 +198,7 @@ float PracticeSession::feedbackIntensity(TimePoint now) const
 
 float PracticeSession::revealSeconds(TimePoint now) const
 {
-   if (m_places.empty() or isSprint() or not m_options.fretboard_hint)
+   if (places().empty() or isSprint() or not m_options.fretboard_hint)
    {
       return 0.f;
    }
@@ -200,35 +213,73 @@ void PracticeSession::recordAnswer(TimePoint now)
       return;
    }
    const float seconds = std::chrono::duration<float>{now - m_target_time}.count();
-   m_history.recordAnswer(m_item, seconds);
-   m_answers.push_back({.item = m_item, .seconds = seconds, .places = m_places});
+   const Target& target = current();
+   m_history.recordAnswer(target.item, seconds, m_mistake);
+   m_answers.push_back({
+      .item = target.item,
+      .seconds = seconds,
+      .places = target.places,
+      .mistake = m_mistake,
+   });
+}
+
+void PracticeSession::noteWrongDetection(std::span<const NoteOctave> detected)
+{
+   // Chords pass through partial matches while they are being fretted.
+   if (not std::holds_alternative<NotePractice>(m_exercise))
+   {
+      return;
+   }
+   std::vector<int> pitches = pitchSet(detected);
+   m_wrong_detections = pitches == m_wrong_pitches ? m_wrong_detections + 1 : 1;
+   m_wrong_pitches = std::move(pitches);
+   if (m_wrong_detections >= WRONG_DETECTIONS_FOR_MISTAKE)
+   {
+      m_mistake = true;
+   }
 }
 
 void PracticeSession::chooseTarget(TimePoint now)
 {
    ++m_target_number;
    m_ringing_pitches.clear();
-   if (std::holds_alternative<NotePractice>(m_exercise))
+   if (std::holds_alternative<NotePractice>(m_exercise) and not m_queue.empty())
    {
       m_ringing_pitches = pitchSet(target());
    }
    m_ringing_time = now;
    m_other_detections = 0;
+
+   if (not m_queue.empty())
+   {
+      m_queue.pop_front();
+   }
    if (const auto* notes = std::get_if<NotePractice>(&m_exercise))
    {
-      chooseNote(*notes);
+      const std::size_t length = m_options.read_ahead ? READ_AHEAD_LENGTH : 1;
+      while (m_queue.size() < length)
+      {
+         m_queue.push_back(chooseNote(*notes));
+      }
    }
    else if (const auto* chords = std::get_if<ChordPractice>(&m_exercise))
    {
-      chooseChord(*chords);
+      m_queue.push_back(chooseChord(*chords));
    }
    else
    {
-      m_title = std::get<Freeplay>(m_exercise).name;
-      m_detail = "Freeplay";
+      m_queue.push_back(
+         {.title = std::get<Freeplay>(m_exercise).name,
+          .detail = "Freeplay",
+          .notes = {},
+          .places = {},
+          .item = {}});
    }
 
    m_cheated = false;
+   m_mistake = false;
+   m_wrong_pitches.clear();
+   m_wrong_detections = 0;
    m_target_time = now;
    m_accept_guesses_from = now + NEW_TARGET_TIMEOUT;
    m_correct_guesses = 0;
@@ -237,13 +288,16 @@ void PracticeSession::chooseTarget(TimePoint now)
    m_ghost_notes.clear();
 }
 
-void PracticeSession::chooseNote(const NotePractice& practice)
+PracticeSession::Target PracticeSession::chooseNote(const NotePractice& practice)
 {
    std::vector<std::discrete_distribution<std::size_t>> distributions;
    for (const NoteSet& set : practice.sets)
    {
       std::vector<std::string> items;
-      std::ranges::transform(set.notes, std::back_inserter(items), pitchName);
+      for (const NoteOctave& note : set.notes)
+      {
+         items.push_back(noteItem(note, placesInSet(note, set)));
+      }
       distributions.push_back(distributionOver(items));
    }
 
@@ -256,17 +310,22 @@ void PracticeSession::chooseNote(const NotePractice& practice)
       {
          continue;
       }
-      m_title = set.name;
-      m_detail.clear();
-      m_notes = {withOwnAccidental(note)};
-      m_places = placesInSet(note, set);
-      m_item = pitchName(note);
       remember(m_recent_notes, note);
-      return;
+      std::vector<FretPlace> places = placesInSet(note, set);
+      std::string item = noteItem(note, places);
+      return {
+         .title = set.name,
+         .detail = {},
+         .notes = {practice.key_signature.has_value()
+                      ? spellInKey(note, *practice.key_signature)
+                      : withOwnAccidental(note)},
+         .places = std::move(places),
+         .item = std::move(item),
+      };
    }
 }
 
-void PracticeSession::chooseChord(const ChordPractice& practice)
+PracticeSession::Target PracticeSession::chooseChord(const ChordPractice& practice)
 {
    std::vector<std::string> items;
    std::ranges::transform(practice.sets, std::back_inserter(items), &ChordSet::name);
@@ -280,14 +339,16 @@ void PracticeSession::chooseChord(const ChordPractice& practice)
       {
          continue;
       }
-      m_title = set.name;
-      m_detail = set.detail;
-      m_notes.clear();
-      std::ranges::transform(chord, std::back_inserter(m_notes), withOwnAccidental);
-      m_places = fingeringOf(chord, set);
-      m_item = set.name;
       remember(m_recent_chords, chord);
-      return;
+      Target target{
+         .title = set.name,
+         .detail = set.detail,
+         .notes = {},
+         .places = fingeringOf(chord, set),
+         .item = set.name,
+      };
+      std::ranges::transform(chord, std::back_inserter(target.notes), withOwnAccidental);
+      return target;
    }
 }
 
@@ -324,7 +385,7 @@ void PracticeSession::showFreeplayNote(
    {
       return; // there are not enough ledger lines to notate it
    }
-   m_notes = {spelled};
+   current().notes = {spelled};
    setFeedback(Feedback::CORRECT, now);
 }
 
@@ -375,9 +436,15 @@ void PracticeSession::setIncorrectFeedback(std::span<const NoteOctave> detected,
       }
    }
    // With chords, only the matching notes glow; wrong notes are not shown.
-   if (std::holds_alternative<NotePractice>(m_exercise))
+   if (const auto* practice = std::get_if<NotePractice>(&m_exercise))
    {
-      std::ranges::transform(detected, std::back_inserter(m_ghost_notes), withOwnAccidental);
+      for (const NoteOctave& note : detected)
+      {
+         m_ghost_notes.push_back(
+            practice->key_signature.has_value()
+               ? spellNoteInKey(note, *practice->key_signature)
+               : withOwnAccidental(note));
+      }
    }
 }
 

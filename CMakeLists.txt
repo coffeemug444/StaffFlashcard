@@ -58,10 +58,12 @@ add_library(flashcard_core STATIC
     src/game/practiceHistory.cpp
     src/game/practiceSelection.cpp
     src/game/practiceSession.cpp
+    src/game/progress.cpp
     src/game/sessionSummary.cpp
     src/game/settings.cpp
     src/music/chords.cpp
     src/music/fretboard.cpp
+    src/music/intervals.cpp
     src/music/note.cpp
     src/music/scales.cpp)
 target_include_directories(flashcard_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
@@ -80,6 +82,7 @@ add_executable(StaffFlashcard
     src/ui/clickable.cpp
     src/ui/fretboardView.cpp
     src/ui/practiceScreen.cpp
+    src/ui/progressScreen.cpp
     src/ui/reactingNotes.cpp
     src/ui/shapes.cpp
     src/ui/staffSetup.cpp

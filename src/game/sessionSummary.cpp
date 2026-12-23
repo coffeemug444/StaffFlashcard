@@ -27,11 +27,24 @@ SessionSummary summarise(std::span<const Answer> answers)
 {
    Mean overall;
    std::map<std::string, Mean> items;
+   std::map<std::string, int> item_mistakes;
+   std::map<std::string, const Answer*> slowest;
+   int mistakes = 0;
    std::map<std::pair<int, int>, Mean> places;
    for (const Answer& answer : answers)
    {
       overall.add(answer.seconds);
       items[answer.item].add(answer.seconds);
+      const Answer*& slowest_answer = slowest[answer.item];
+      if (slowest_answer == nullptr or answer.seconds > slowest_answer->seconds)
+      {
+         slowest_answer = &answer;
+      }
+      if (answer.mistake)
+      {
+         ++item_mistakes[answer.item];
+         ++mistakes;
+      }
       for (const FretPlace& place : answer.places)
       {
          places[{place.string, place.fret}].add(answer.seconds);
@@ -41,12 +54,18 @@ SessionSummary summarise(std::span<const Answer> answers)
    SessionSummary summary{
       .answers = overall.count,
       .average_seconds = overall.value(),
+      .mistakes = mistakes,
       .items = {},
       .places = {},
    };
    for (const auto& [name, mean] : items)
    {
-      summary.items.push_back({.name = name, .seconds = mean.value()});
+      summary.items.push_back({
+         .name = name,
+         .seconds = mean.value(),
+         .mistakes = item_mistakes[name],
+         .places = slowest.at(name)->places,
+      });
    }
    std::ranges::stable_sort(
       summary.items, std::ranges::greater{}, &SessionSummary::Item::seconds);

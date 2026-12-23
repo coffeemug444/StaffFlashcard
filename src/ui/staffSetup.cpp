@@ -27,8 +27,8 @@ constexpr float CONTENT_LEFT = PANEL_LEFT + 30.f;
 
 constexpr float LABEL_TOP = 206.f;
 constexpr float ROW_TOP = 236.f;
-constexpr float SCALE_LABEL_TOP = 310.f;
-constexpr float SCALE_ROW_TOP = 340.f;
+constexpr float SCALE_LABEL_TOP = 290.f;
+constexpr float SCALE_ROW_TOP = 316.f;
 constexpr float CHECKBOX_TOP = 318.f;
 constexpr float CHECKBOX_CENTER_Y = CHECKBOX_TOP + 13.f;
 constexpr float SHARPS_X = 280.f;
@@ -43,16 +43,20 @@ constexpr sf::Vector2f TOP_THREE_POSITION{CONTENT_LEFT, 424.f};
 constexpr float OPTIONS_TOP = 464.f;
 constexpr float HINT_OPTION_X = 270.f;
 constexpr float SPRINT_X = 470.f;
+constexpr float READ_AHEAD_X = 690.f;
 constexpr float TOOLTIP_GAP = 8.f;
 
 constexpr sf::Vector2f TUNER_BUTTON_SIZE{96.f, 34.f};
 constexpr sf::Vector2f TUNER_BUTTON_POSITION{720.f, 30.f}; // beside the theme button
+constexpr sf::Vector2f PROGRESS_BUTTON_POSITION{616.f, 30.f};
 
 constexpr float HINT_TOP = 508.f;
 constexpr float FOOTER_TOP = 564.f;
 constexpr float BACK_BUTTON_WIDTH = 120.f;
 constexpr float START_BUTTON_WIDTH = 200.f;
 constexpr float STATUS_X = PANEL_LEFT + BACK_BUTTON_WIDTH + 20.f;
+
+constexpr float KEYS_TOP = 616.f;
 
 constexpr float TAB_GAP = 10.f;
 
@@ -80,6 +84,9 @@ constexpr std::array<ModeSpec, PRACTICE_MODE_COUNT> MODES = {{
    {"Freeplay",
     "Pick a key/scale; notes outside it will show accidentals.",
     "Pick a root and a scale to start."},
+   {"Intervals",
+    "Two notes at once, from every root. Pick intervals and positions.",
+    "Pick interval(s) and position(s)."},
 }};
 
 constexpr float TAB_COUNT = static_cast<float>(MODES.size());
@@ -100,9 +107,9 @@ constexpr ButtonGroup::Layout ROOT_LAYOUT{
 constexpr ButtonGroup::Layout SCALE_LAYOUT{
    .center_x = CENTER_X,
    .top = SCALE_ROW_TOP,
-   .button_size = {300.f, ui::BUTTON_HEIGHT},
-   .gap = 10.f,
-   .columns = 2,
+   .button_size = {200.f, 38.f},
+   .gap = ui::BUTTON_GAP,
+   .columns = 4,
 };
 constexpr ButtonGroup::Layout POSITION_LAYOUT{
    .center_x = CENTER_X,
@@ -124,6 +131,13 @@ constexpr ButtonGroup::Layout CHORD_QUALITY_LAYOUT{
    .button_size = {156.f, ui::BUTTON_HEIGHT},
    .gap = ui::BUTTON_GAP,
    .columns = 5,
+};
+constexpr ButtonGroup::Layout INTERVAL_LAYOUT{
+   .center_x = CENTER_X,
+   .top = CHORD_QUALITY_TOP,
+   .button_size = {130.f, ui::BUTTON_HEIGHT},
+   .gap = ui::BUTTON_GAP,
+   .columns = 6,
 };
 constexpr ButtonGroup::Layout CHORD_POSITION_LAYOUT = [] {
    ButtonGroup::Layout layout = POSITION_LAYOUT;
@@ -177,6 +191,7 @@ std::string statusText(const PracticeSelection& selection)
       return selection.top_three_strings ? "Top 3 strings only; all roots included."
                                          : "All strings and all roots included.";
    case PracticeMode::FREEPLAY: return "Play any note to display it in this key.";
+   case PracticeMode::INTERVALS: return "All roots included, on neighbouring strings.";
    }
    std::unreachable();
 }
@@ -201,12 +216,19 @@ StaffSetup::StaffSetup(
         ButtonGroup::Choice::MULTIPLE}
    , m_chord_positions{
         labelsOf(FRET_POSITION_NAMES), CHORD_POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
+   , m_intervals{
+        labelsOf(INTERVALS, &Interval::button_label),
+        INTERVAL_LAYOUT,
+        ButtonGroup::Choice::MULTIPLE}
+   , m_interval_positions{
+        labelsOf(FRET_POSITION_NAMES), CHORD_POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
    , m_sharps{"Sharps"}
    , m_flats{"Flats"}
    , m_top_three_strings{"Top 3 strings only"}
    , m_smart{"Smart practice"}
    , m_hint_option{"Fretboard hint"}
    , m_sprint{"60-second sprint"}
+   , m_read_ahead{"Read ahead"}
    , m_back_button{
         "Back", [this] { m_callbacks.back(); }, {BACK_BUTTON_WIDTH, ui::BUTTON_HEIGHT}}
    , m_start_button{
@@ -215,6 +237,8 @@ StaffSetup::StaffSetup(
         {START_BUTTON_WIDTH, ui::BUTTON_HEIGHT},
         ui::ButtonStyle::PRIMARY}
    , m_tuner_button{"Tuner", [this] { m_callbacks.open_tuner(); }, TUNER_BUTTON_SIZE}
+   , m_progress_button{
+        "Progress", [this] { m_callbacks.open_progress(); }, TUNER_BUTTON_SIZE}
    , m_title{"Practice Setup", 30.f, &theme::Theme::text_primary, true}
    , m_subtitle{
         "Pick what you want to practise, then start when you're ready.",
@@ -226,10 +250,17 @@ StaffSetup::StaffSetup(
    , m_string_label{makeSectionLabel("Strings", LABEL_TOP)}
    , m_chord_quality_label{makeSectionLabel("Chord quality", CHORD_QUALITY_LABEL_TOP)}
    , m_chord_position_label{makeSectionLabel("Positions", CHORD_POSITION_LABEL_TOP)}
+   , m_interval_label{makeSectionLabel("Intervals", CHORD_QUALITY_LABEL_TOP)}
    , m_accidentals_label{makeSectionLabel("Include accidentals", CHECKBOX_TOP)}
    , m_hint{"", 15.f, &theme::Theme::text_muted}
    , m_status{"", 16.f, &theme::Theme::text_secondary}
+   , m_keys{
+        "Keys:  1-6 or arrows  exercise     Enter  start     T  tuner     P  progress     "
+        "L  light or dark     F11  fullscreen",
+        12.f,
+        &theme::Theme::text_muted}
 {
+   m_keys.placeCentered(CENTER_X, KEYS_TOP);
    m_title.placeLeft(PANEL_LEFT, TITLE_TOP);
    m_subtitle.placeLeft(PANEL_LEFT, SUBTITLE_TOP);
    m_accidentals_label.placeLeftMiddle(CONTENT_LEFT, CHECKBOX_CENTER_Y);
@@ -242,8 +273,11 @@ StaffSetup::StaffSetup(
    m_hint_option.setPosition({HINT_OPTION_X, OPTIONS_TOP});
    m_hint_option.setChecked(options.fretboard_hint);
    m_tuner_button.setPosition(TUNER_BUTTON_POSITION);
+   m_progress_button.setPosition(PROGRESS_BUTTON_POSITION);
    m_sprint.setPosition({SPRINT_X, OPTIONS_TOP});
    m_sprint.setChecked(options.sprint);
+   m_read_ahead.setPosition({READ_AHEAD_X, OPTIONS_TOP});
+   m_read_ahead.setChecked(options.read_ahead);
    m_back_button.setPosition({PANEL_LEFT, FOOTER_TOP});
    m_start_button.setPosition({
       PANEL_LEFT + PANEL_WIDTH - START_BUTTON_WIDTH,
@@ -259,19 +293,27 @@ StaffSetup::StaffSetup(
    };
    page(PracticeMode::FREEPLAY) = key_page;
    key_page.widgets.append_range(
-      std::array<Interactive*, 3>{&m_smart, &m_hint_option, &m_sprint});
+      std::array<Interactive*, 4>{&m_smart, &m_hint_option, &m_sprint, &m_read_ahead});
    page(PracticeMode::SCALES) = key_page;
    page(PracticeMode::POSITIONS) = {
-      .widgets = {&m_positions, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_sprint},
+      .widgets = {&m_positions, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_sprint,
+                  &m_read_ahead},
       .labels = {&m_position_label, &m_accidentals_label},
    };
    page(PracticeMode::STRINGS) = {
-      .widgets = {&m_strings, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_sprint},
+      .widgets = {&m_strings, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_sprint,
+                  &m_read_ahead},
       .labels = {&m_string_label, &m_accidentals_label},
    };
    page(PracticeMode::CHORDS) = {
-      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings, &m_smart, &m_hint_option, &m_sprint},
+      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings, &m_smart,
+                  &m_hint_option, &m_sprint},
       .labels = {&m_chord_quality_label, &m_chord_position_label},
+   };
+
+   page(PracticeMode::INTERVALS) = {
+      .widgets = {&m_intervals, &m_interval_positions, &m_smart, &m_hint_option, &m_sprint},
+      .labels = {&m_interval_label, &m_chord_position_label},
    };
 
    removeUnavailableQualities(m_selection);
@@ -284,6 +326,24 @@ void StaffSetup::activate()
    {
       m_callbacks.start(*std::move(exercise), describeExercise(m_selection));
    }
+}
+
+void StaffSetup::selectMode(std::size_t mode)
+{
+   if (mode >= PRACTICE_MODE_COUNT or mode == static_cast<std::size_t>(m_selection.mode))
+   {
+      return;
+   }
+   m_selection.mode = static_cast<PracticeMode>(mode);
+   updateWidgets();
+   m_callbacks.selection_changed(m_selection);
+}
+
+void StaffSetup::stepMode(int steps)
+{
+   const int count = static_cast<int>(PRACTICE_MODE_COUNT);
+   const int mode = static_cast<int>(m_selection.mode) + steps;
+   selectMode(static_cast<std::size_t>(((mode % count) + count) % count));
 }
 
 PracticeSelection StaffSetup::readWidgets() const
@@ -300,6 +360,8 @@ PracticeSelection StaffSetup::readWidgets() const
          m_chord_qualities.flags<std::tuple_size_v<decltype(m_selection.chord_qualities)>>(),
       .chord_positions = m_chord_positions.flags<FRET_POSITION_NAMES.size()>(),
       .top_three_strings = m_top_three_strings.checked(),
+      .intervals = m_intervals.flags<INTERVALS.size()>(),
+      .interval_positions = m_interval_positions.flags<FRET_POSITION_NAMES.size()>(),
    };
 }
 
@@ -315,6 +377,8 @@ void StaffSetup::updateWidgets()
    m_chord_qualities.setFlags(m_selection.chord_qualities);
    m_chord_positions.setFlags(m_selection.chord_positions);
    m_top_three_strings.setChecked(m_selection.top_three_strings);
+   m_intervals.setFlags(m_selection.intervals);
+   m_interval_positions.setFlags(m_selection.interval_positions);
    for (std::size_t i = 0; i < m_selection.chord_qualities.size(); ++i)
    {
       m_chord_qualities.setEnabled(i, isQualityAvailable(m_selection, i));
@@ -340,7 +404,8 @@ void StaffSetup::forEachWidget(void (Interactive::*handler)(sf::Vector2f), sf::V
    }
    for (Interactive* widget :
         std::initializer_list<Interactive*>{
-           &m_mode_tabs, &m_back_button, &m_start_button, &m_tuner_button})
+           &m_mode_tabs, &m_back_button, &m_start_button, &m_tuner_button,
+           &m_progress_button})
    {
       (widget->*handler)(pos);
    }
@@ -372,6 +437,7 @@ void StaffSetup::mouseUp(sf::Vector2f pos)
       .smart = m_smart.checked(),
       .sprint = m_sprint.checked(),
       .fretboard_hint = m_hint_option.checked(),
+      .read_ahead = m_read_ahead.checked(),
    };
    if (options != m_options)
    {
@@ -392,6 +458,7 @@ void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates states) const
    target.draw(m_subtitle, states);
    target.draw(m_hint, states);
    target.draw(m_status, states);
+   target.draw(m_keys, states);
    for (const ui::Label* label : currentPage().labels)
    {
       target.draw(*label, states);
@@ -401,6 +468,7 @@ void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates states) const
    target.draw(m_back_button, states);
    target.draw(m_start_button, states);
    target.draw(m_tuner_button, states);
+   target.draw(m_progress_button, states);
    for (const Interactive* widget : currentPage().widgets)
    {
       target.draw(*widget, states);
@@ -415,11 +483,12 @@ void StaffSetup::drawOptionTooltip(sf::RenderTarget& target) const
       const Checkbox* option;
       std::string_view text;
    };
-   const std::array<Tooltip, 4> tooltips = {{
+   const std::array<Tooltip, 5> tooltips = {{
       {&m_top_three_strings, "Only chords on the G, B and high e strings. Leaves out 7th chords."},
       {&m_smart, "The notes and chords you are slowest at come up more often."},
       {&m_hint_option, "Shows where to play on the fretboard if you are stuck for 5 seconds."},
       {&m_sprint, "Answer as many as you can in a minute, without hints. Keeps your best score."},
+      {&m_read_ahead, "Shows the next three notes as well, so you can read ahead while you play."},
    }};
    for (const Tooltip& tooltip : tooltips)
    {

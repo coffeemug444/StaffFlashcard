@@ -21,6 +21,27 @@ constexpr std::array<Degree, 5> MAJOR_PENTATONIC_SCALE = {{
 constexpr std::array<Degree, 5> MINOR_PENTATONIC_SCALE = {{
    {0, 0}, {2, 3}, {3, 5}, {4, 7}, {6, 10},
 }};
+constexpr std::array<Degree, 7> DORIAN_SCALE = {{
+   {0, 0}, {1, 2}, {2, 3}, {3, 5}, {4, 7}, {5, 9}, {6, 10},
+}};
+constexpr std::array<Degree, 7> PHRYGIAN_SCALE = {{
+   {0, 0}, {1, 1}, {2, 3}, {3, 5}, {4, 7}, {5, 8}, {6, 10},
+}};
+constexpr std::array<Degree, 7> LYDIAN_SCALE = {{
+   {0, 0}, {1, 2}, {2, 4}, {3, 6}, {4, 7}, {5, 9}, {6, 11},
+}};
+constexpr std::array<Degree, 7> MIXOLYDIAN_SCALE = {{
+   {0, 0}, {1, 2}, {2, 4}, {3, 5}, {4, 7}, {5, 9}, {6, 10},
+}};
+constexpr std::array<Degree, 7> LOCRIAN_SCALE = {{
+   {0, 0}, {1, 1}, {2, 3}, {3, 5}, {4, 6}, {5, 8}, {6, 10},
+}};
+constexpr std::array<Degree, 7> HARMONIC_MINOR_SCALE = {{
+   {0, 0}, {1, 2}, {2, 3}, {3, 5}, {4, 7}, {5, 8}, {6, 11},
+}};
+constexpr std::array<Degree, 7> MELODIC_MINOR_SCALE = {{
+   {0, 0}, {1, 2}, {2, 3}, {3, 5}, {4, 7}, {5, 9}, {6, 11},
+}};
 
 // Standard treble-clef key signature positions, in the order they are added.
 constexpr std::array<NoteOctave, 7> SHARP_POSITIONS = {{
@@ -50,23 +71,60 @@ std::span<const Degree> scaleDegrees(Key key)
    case Key::MINOR: return MINOR_SCALE;
    case Key::MAJOR_PENTATONIC: return MAJOR_PENTATONIC_SCALE;
    case Key::MINOR_PENTATONIC: return MINOR_PENTATONIC_SCALE;
+   case Key::DORIAN: return DORIAN_SCALE;
+   case Key::PHRYGIAN: return PHRYGIAN_SCALE;
+   case Key::LYDIAN: return LYDIAN_SCALE;
+   case Key::MIXOLYDIAN: return MIXOLYDIAN_SCALE;
+   case Key::LOCRIAN: return LOCRIAN_SCALE;
+   case Key::HARMONIC_MINOR: return HARMONIC_MINOR_SCALE;
+   case Key::MELODIC_MINOR: return MELODIC_MINOR_SCALE;
    }
    std::unreachable();
 }
 
-Key parentKey(Key key)
+// The scale whose notes make up the key signature.
+Key signatureKey(Key key)
 {
    switch (key)
    {
    case Key::MAJOR:
    case Key::MAJOR_PENTATONIC: return Key::MAJOR;
    case Key::MINOR:
-   case Key::MINOR_PENTATONIC: return Key::MINOR;
+   case Key::MINOR_PENTATONIC:
+   case Key::HARMONIC_MINOR:
+   case Key::MELODIC_MINOR: return Key::MINOR;
+   case Key::DORIAN:
+   case Key::PHRYGIAN:
+   case Key::LYDIAN:
+   case Key::MIXOLYDIAN:
+   case Key::LOCRIAN: return key;
    }
    std::unreachable();
 }
 
+bool isSpellable(Note root, Key key)
+{
+   return std::ranges::all_of(scaleDegrees(key), [&](const Degree& degree) {
+      return spellDegree(root, degree).has_value();
+   });
+}
+
 } // namespace
+
+Note rootForKey(Note root, Key key)
+{
+   std::vector<Note> candidates = {root};
+   candidates.append_range(spellingsOfTone(toneIndex(root)));
+   for (const Note candidate : candidates)
+   {
+      if (isSpellable(candidate, key) and isSpellable(candidate, signatureKey(key)))
+      {
+         return candidate;
+      }
+   }
+   bs_assert(false, "No spelling of the scale has only single accidentals");
+   std::unreachable();
+}
 
 std::vector<Note> getNotesForKey(Note root, Key key)
 {
@@ -102,7 +160,7 @@ KeySignature keySignatureForKey(Note root, Key key)
 {
    KeySignature result{};
    std::ptrdiff_t accidental_count = 0;
-   for (const Note note : getNotesForKey(root, parentKey(key)))
+   for (const Note note : getNotesForKey(root, signatureKey(key)))
    {
       const NoteModifier modifier = getModifier(note);
       result.letter_modifiers.at(letterIndex(note)) = modifier;
@@ -152,4 +210,14 @@ SpelledNote spellNoteInKey(NoteOctave detected, const KeySignature& key_signatur
    }
    // Every pitch class has a natural, or both a sharp and a flat, spelling.
    std::unreachable();
+}
+
+SpelledNote spellInKey(NoteOctave note, const KeySignature& key_signature)
+{
+   const NoteModifier modifier = getModifier(note.note);
+   const bool in_key = modifier == key_signature.letter_modifiers.at(letterIndex(note.note));
+   return {
+      .note = note,
+      .accidental = in_key ? std::nullopt : std::optional{modifier},
+   };
 }

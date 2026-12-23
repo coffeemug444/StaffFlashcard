@@ -40,6 +40,23 @@ std::string pitchName(NoteOctave note)
    return std::string{noteName(note.note)} + std::to_string(note.octave + (above_c ? 3 : 2));
 }
 
+std::optional<NoteOctave> parsePitchName(std::string_view name)
+{
+   for (int value = 0; value < NOTE_COUNT; ++value)
+   {
+      const Note note = static_cast<Note>(value);
+      for (int octave = 0; octave <= MAX_STAFF_POSITION / LETTER_COUNT; ++octave)
+      {
+         const NoteOctave candidate{.note = note, .octave = octave};
+         if (pitchName(candidate) == name)
+         {
+            return candidate;
+         }
+      }
+   }
+   return std::nullopt;
+}
+
 int letterIndex(Note note)
 {
    return static_cast<int>(note) / 3;

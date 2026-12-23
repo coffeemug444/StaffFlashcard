@@ -23,6 +23,7 @@ public:
       std::function<void(Exercise, std::string)> start;
       std::function<void()> back;
       std::function<void()> open_tuner;
+      std::function<void()> open_progress;
       std::function<void(const PracticeSelection&)> selection_changed;
       std::function<void(const PracticeOptions&)> options_changed;
    };
@@ -40,6 +41,10 @@ public:
 
    // Starts with the current selection if it is complete.
    void activate();
+   // Shows the page of the mode with this index, if there is one.
+   void selectMode(std::size_t mode);
+   // Shows the page a number of tabs to the right, or to the left if negative.
+   void stepMode(int steps);
 
    void mouseMoved(sf::Vector2f pos) override;
    void mouseDown(sf::Vector2f pos) override;
@@ -73,15 +78,19 @@ private:
    ButtonGroup m_strings;
    ButtonGroup m_chord_qualities;
    ButtonGroup m_chord_positions;
+   ButtonGroup m_intervals;
+   ButtonGroup m_interval_positions;
    Checkbox m_sharps;
    Checkbox m_flats;
    Checkbox m_top_three_strings;
    Checkbox m_smart;
    Checkbox m_hint_option;
    Checkbox m_sprint;
+   Checkbox m_read_ahead;
    Button m_back_button;
    Button m_start_button;
    Button m_tuner_button;
+   Button m_progress_button;
 
    ui::Label m_title;
    ui::Label m_subtitle;
@@ -91,9 +100,11 @@ private:
    ui::Label m_string_label;
    ui::Label m_chord_quality_label;
    ui::Label m_chord_position_label;
+   ui::Label m_interval_label;
    ui::Label m_accidentals_label;
    ui::Label m_hint;
    ui::Label m_status;
+   ui::Label m_keys;
 
    // Non-owning pointers to the members above, indexed by PracticeMode.
    std::array<Page, PRACTICE_MODE_COUNT> m_pages;

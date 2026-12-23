@@ -3,6 +3,7 @@
 
 #include <doctest/doctest.h>
 
+#include <set>
 #include <sstream>
 
 namespace
@@ -27,7 +28,8 @@ TEST_CASE("the saved selection format is stable")
 {
    const std::string saved =
       "mode 3\nroots 2\nscales 1\npositions 0 7\nstrings\nqualities 0 2\n"
-      "chord_positions 0 8\nsharps 0\nflats 1\ntop_three 1\n";
+      "chord_positions 0 8\nsharps 0\nflats 1\ntop_three 1\nintervals 2 11\n"
+      "interval_positions 4\n";
    const PracticeSelection selection = parse(saved);
    CHECK(selection.mode == PracticeMode::CHORDS);
    CHECK(selection.root == 2);
@@ -66,19 +68,31 @@ TEST_CASE("exercises follow the selection")
    PracticeSelection selection;
    for (const PracticeMode mode :
         {PracticeMode::SCALES, PracticeMode::POSITIONS, PracticeMode::STRINGS,
-         PracticeMode::CHORDS, PracticeMode::FREEPLAY})
+         PracticeMode::CHORDS, PracticeMode::FREEPLAY, PracticeMode::INTERVALS})
    {
       selection.mode = mode;
       CHECK(selectionCount(selection) == 0);
       CHECK_FALSE(buildExercise(selection).has_value());
    }
 
+   selection.mode = PracticeMode::FREEPLAY;
    selection.root = 3;
    CHECK_FALSE(buildExercise(selection).has_value());
    selection.scale = 0;
    const auto freeplay = std::get<Freeplay>(buildExercise(selection).value());
    CHECK(freeplay.name == "Eb major");
    CHECK(freeplay.key_signature.positions.size() == 3);
+
+   selection.mode = PracticeMode::SCALES;
+   const auto scale = std::get<NotePractice>(buildExercise(selection).value());
+   CHECK(scale.key_signature.value().positions.size() == 3);
+   selection.root = 1;
+   selection.scale = 8; // Lydian
+   CHECK(describeExercise(selection) == "Db Lydian");
+   CHECK(std::get<NotePractice>(buildExercise(selection).value()).sets.front().name
+         == "Db Lydian");
+   selection.root = 3;
+   selection.scale = 0;
 
    selection.mode = PracticeMode::POSITIONS;
    selection.positions.at(7) = true;
@@ -116,4 +130,25 @@ TEST_CASE("exercises are described by everything that affects their difficulty")
    selection.chord_positions.at(4) = true;
    selection.top_three_strings = true;
    CHECK(describeExercise(selection) == "Major chords in V, top 3 strings");
+}
+
+TEST_CASE("intervals are built from every root in the chosen positions")
+{
+   PracticeSelection selection;
+   selection.mode = PracticeMode::INTERVALS;
+   selection.intervals.at(2) = true;
+   CHECK_FALSE(buildExercise(selection).has_value());
+   selection.interval_positions.at(4) = true;
+   selection.interval_positions.at(0) = true;
+   CHECK(describeExercise(selection) == "Intervals m3 in I, V");
+
+   const auto practice = std::get<ChordPractice>(buildExercise(selection).value());
+   CHECK(practice.unit == "interval");
+   std::set<std::string> names;
+   for (const ChordSet& set : practice.sets)
+   {
+      names.insert(set.name);
+      CHECK(set.name.ends_with(" minor 3rd"));
+   }
+   CHECK(names.size() == 12);
 }

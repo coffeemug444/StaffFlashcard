@@ -61,6 +61,9 @@ std::string_view noteName(Note note);
 // string is E2.
 std::string pitchName(NoteOctave note);
 
+// The inverse of pitchName(); empty if the text is not one.
+std::optional<NoteOctave> parsePitchName(std::string_view name);
+
 // Letters are indexed A..G as 0..6.
 int letterIndex(Note note);
 NoteModifier getModifier(Note note);

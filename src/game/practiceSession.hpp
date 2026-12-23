@@ -39,6 +39,18 @@ public:
       FINISHED
    };
 
+   // Something to play: one note or one chord. Freeplay has a single target
+   // that shows the last note that was heard.
+   struct Target
+   {
+      std::string title;
+      std::string detail;
+      std::vector<SpelledNote> notes;
+      // Where the notes can be played within the exercise.
+      std::vector<FretPlace> places;
+      std::string item; // the target's name in the history
+   };
+
    // The history must outlive the session.
    PracticeSession(std::mt19937::result_type seed, PracticeHistory& history);
 
@@ -63,12 +75,15 @@ public:
    std::vector<NoteOctave> target() const;
 
    const Exercise& exercise() const { return m_exercise; }
-   const std::string& title() const { return m_title; }
-   const std::string& detail() const { return m_detail; }
-   const std::vector<SpelledNote>& notes() const { return m_notes; }
+   const std::string& title() const { return current().title; }
+   const std::string& detail() const { return current().detail; }
+   const std::vector<SpelledNote>& notes() const { return current().notes; }
+
+   // The current target, followed by the next ones if reading ahead is on.
+   const std::deque<Target>& queue() const { return m_queue; }
 
    // Where the shown notes can be played within the exercise.
-   const std::vector<FretPlace>& places() const { return m_places; }
+   const std::vector<FretPlace>& places() const { return current().places; }
    // Whether the player has been stuck for long enough to be shown the places.
    bool isRevealed(TimePoint now) const { return revealSeconds(now) > 0.f; }
    // The time since the places were revealed.
@@ -87,9 +102,12 @@ public:
 
 private:
    void recordAnswer(TimePoint now);
+   void noteWrongDetection(std::span<const NoteOctave> detected);
    void chooseTarget(TimePoint now);
-   void chooseNote(const NotePractice& practice);
-   void chooseChord(const ChordPractice& practice);
+   Target chooseNote(const NotePractice& practice);
+   Target chooseChord(const ChordPractice& practice);
+   const Target& current() const { return m_queue.front(); }
+   Target& current() { return m_queue.front(); }
    bool isGoodNextNote(NoteOctave note, const NoteSet& set) const;
    void showFreeplayNote(
       const Freeplay& freeplay,
@@ -111,16 +129,16 @@ private:
    std::optional<TimePoint> m_sprint_start; // the end of the countdown
 
    Exercise m_exercise;
-   std::string m_title;
-   std::string m_detail;
-   std::vector<SpelledNote> m_notes;
-   std::vector<FretPlace> m_places;
-   std::string m_item; // the target's name in the history
+   std::deque<Target> m_queue{Target{}}; // never empty; the front is current
    bool m_cheated{false};
+   // A wrong note counts as a mistake once it was clearly played.
+   bool m_mistake{false};
+   std::vector<int> m_wrong_pitches;
+   int m_wrong_detections{0}; // of m_wrong_pitches, in a row
    std::vector<Answer> m_answers;
    TimePoint m_target_time;
 
-   // Most recent first.
+   // The targets that were chosen last, most recent first.
    std::deque<NoteOctave> m_recent_notes;
    std::deque<Chord> m_recent_chords;
 

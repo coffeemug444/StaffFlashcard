@@ -52,19 +52,30 @@ std::vector<NoteOctave> filterAccidentals(
    return notes;
 }
 
-std::string scaleName(Note root, const ScaleSpec& scale)
+// The root as the scale spells it.
+Note selectedRoot(const PracticeSelection& selection)
 {
-   return std::string{noteName(root)} + " " + std::string{scale.name};
+   return rootForKey(
+      ROOT_NOTES.at(selection.root.value()), SCALES.at(selection.scale.value()).key);
+}
+
+std::string scaleName(const PracticeSelection& selection)
+{
+   return std::string{noteName(selectedRoot(selection))} + " "
+      + std::string{SCALES.at(selection.scale.value()).name};
 }
 
 NotePractice buildScalePractice(const PracticeSelection& selection)
 {
-   const Note root = ROOT_NOTES.at(selection.root.value());
-   const ScaleSpec& scale = SCALES.at(selection.scale.value());
-   return {.sets = {{
-      .name = scaleName(root, scale),
-      .notes = noteOctavesForKey(root, scale.key),
-   }}};
+   const Note root = selectedRoot(selection);
+   const Key key = SCALES.at(selection.scale.value()).key;
+   return {
+      .sets = {{
+         .name = scaleName(selection),
+         .notes = noteOctavesForKey(root, key),
+      }},
+      .key_signature = keySignatureForKey(root, key),
+   };
 }
 
 NotePractice buildPositionPractice(const PracticeSelection& selection)
@@ -124,13 +135,30 @@ ChordPractice buildChordPractice(const PracticeSelection& selection)
    return practice;
 }
 
+ChordPractice buildIntervalPractice(const PracticeSelection& selection)
+{
+   const std::vector<int> positions = selectedPositions(selection.interval_positions);
+   ChordPractice practice{.sets = {}, .unit = "interval"};
+   for (std::size_t i = 0; i < selection.intervals.size(); ++i)
+   {
+      if (not selection.intervals.at(i))
+      {
+         continue;
+      }
+      for (const Note root : ROOT_NOTES)
+      {
+         practice.sets.append_range(generateIntervalSets(root, INTERVALS.at(i), positions));
+      }
+   }
+   return practice;
+}
+
 Freeplay buildFreeplay(const PracticeSelection& selection)
 {
-   const Note root = ROOT_NOTES.at(selection.root.value());
-   const ScaleSpec& scale = SCALES.at(selection.scale.value());
    return {
-      .name = scaleName(root, scale),
-      .key_signature = keySignatureForKey(root, scale.key),
+      .name = scaleName(selection),
+      .key_signature =
+         keySignatureForKey(selectedRoot(selection), SCALES.at(selection.scale.value()).key),
    };
 }
 
@@ -231,6 +259,9 @@ int selectionCount(const PracticeSelection& selection)
    case PracticeMode::CHORDS:
       return countSelected(selection.chord_qualities)
          * countSelected(selection.chord_positions);
+   case PracticeMode::INTERVALS:
+      return countSelected(selection.intervals)
+         * countSelected(selection.interval_positions);
    }
    std::unreachable();
 }
@@ -248,8 +279,11 @@ std::optional<Exercise> buildExercise(const PracticeSelection& selection)
    case PracticeMode::STRINGS: return buildStringPractice(selection);
    case PracticeMode::FREEPLAY: return buildFreeplay(selection);
    case PracticeMode::CHORDS:
+   case PracticeMode::INTERVALS:
    {
-      ChordPractice practice = buildChordPractice(selection);
+      ChordPractice practice = selection.mode == PracticeMode::CHORDS
+         ? buildChordPractice(selection)
+         : buildIntervalPractice(selection);
       if (practice.sets.empty())
       {
          return std::nullopt;
@@ -277,8 +311,7 @@ std::string describeExercise(const PracticeSelection& selection)
    {
    case PracticeMode::SCALES:
    case PracticeMode::FREEPLAY:
-      return scaleName(
-         ROOT_NOTES.at(selection.root.value()), SCALES.at(selection.scale.value()));
+      return scaleName(selection);
    case PracticeMode::POSITIONS:
       return "Positions " + joinSelected(selection.positions, position_name) + accidentals;
    case PracticeMode::STRINGS:
@@ -287,6 +320,11 @@ std::string describeExercise(const PracticeSelection& selection)
       return joinSelected(selection.chord_qualities, quality_name) + " chords in "
          + joinSelected(selection.chord_positions, position_name)
          + (selection.top_three_strings ? ", top 3 strings" : "");
+   case PracticeMode::INTERVALS:
+      return "Intervals "
+         + joinSelected(
+            selection.intervals, [](std::size_t i) { return INTERVALS.at(i).short_label; })
+         + " in " + joinSelected(selection.interval_positions, position_name);
    }
    std::unreachable();
 }
@@ -315,6 +353,8 @@ PracticeSelection readSelection(std::istream& in)
       else if (key == "strings") { readFlags(line, selection.strings); }
       else if (key == "qualities") { readFlags(line, selection.chord_qualities); }
       else if (key == "chord_positions") { readFlags(line, selection.chord_positions); }
+      else if (key == "intervals") { readFlags(line, selection.intervals); }
+      else if (key == "interval_positions") { readFlags(line, selection.interval_positions); }
       else if (key == "sharps") { line >> selection.sharps; }
       else if (key == "flats") { line >> selection.flats; }
       else if (key == "top_three") { line >> selection.top_three_strings; }
@@ -335,4 +375,6 @@ void writeSelection(std::ostream& out, const PracticeSelection& selection)
    out << "sharps " << selection.sharps << '\n';
    out << "flats " << selection.flats << '\n';
    out << "top_three " << selection.top_three_strings << '\n';
+   writeFlags(out, "intervals", selection.intervals);
+   writeFlags(out, "interval_positions", selection.interval_positions);
 }

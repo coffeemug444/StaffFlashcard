@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <string>
+#include <vector>
 
 namespace ui
 {
@@ -134,6 +136,54 @@ void drawFretboard(
       fillCircle(
          target, place_center(marker.place), marker_radius, faded(marker.color, opacity));
    }
+}
+
+void drawHeatmap(
+   sf::RenderTarget& target,
+   const sf::FloatRect& area,
+   std::span<const SessionSummary::Place> places)
+{
+   constexpr float FAST_SECONDS = 1.f;
+   constexpr float SLOW_SECONDS = 5.f;
+   const auto heat_color = [](float seconds) {
+      const theme::Theme& theme = theme::current();
+      const float heat =
+         std::clamp((seconds - FAST_SECONDS) / (SLOW_SECONDS - FAST_SECONDS), 0.f, 1.f);
+      return mixColors(theme.heat_fast, theme.heat_slow, heat);
+   };
+
+   std::vector<FretMarker> markers;
+   for (const SessionSummary::Place& place : places)
+   {
+      markers.push_back({.place = place.place, .color = heat_color(place.seconds)});
+   }
+   drawFretboard(target, area, markers);
+
+   constexpr int STEPS = 5;
+   constexpr float RADIUS = 8.f;
+   constexpr float STEP = 22.f;
+   const float legend_y = area.position.y + area.size.y + 24.f;
+   const float dots_left = area.position.x + area.size.x - 250.f;
+   for (int i = 0; i < STEPS; ++i)
+   {
+      const float seconds = std::lerp(
+         FAST_SECONDS, SLOW_SECONDS, static_cast<float>(i) / static_cast<float>(STEPS - 1));
+      sf::CircleShape dot{RADIUS};
+      dot.setOrigin({RADIUS, RADIUS});
+      dot.setPosition({dots_left + (static_cast<float>(i) * STEP), legend_y});
+      dot.setFillColor(heat_color(seconds));
+      dot.setOutlineColor(theme::current().fret);
+      dot.setOutlineThickness(1.f);
+      target.draw(dot);
+   }
+   Label fast{
+      std::format("Quick, {:.0f} s or less", FAST_SECONDS), 14.f, &theme::Theme::text_muted};
+   fast.placeLeftMiddle(dots_left - 18.f - fast.width(), legend_y);
+   target.draw(fast);
+   Label slow{
+      std::format("Slow, {:.0f} s or more", SLOW_SECONDS), 14.f, &theme::Theme::text_muted};
+   slow.placeLeftMiddle(dots_left + (STEPS * STEP) - 4.f, legend_y);
+   target.draw(slow);
 }
 
 } // namespace ui

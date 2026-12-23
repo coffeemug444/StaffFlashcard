@@ -22,11 +22,16 @@ struct NoteSet
 struct NotePractice
 {
    std::vector<NoteSet> sets;
+   // Set when every note belongs to one key: the notes are then written with
+   // its key signature.
+   std::optional<KeySignature> key_signature{};
 };
 
 struct ChordPractice
 {
    std::vector<ChordSet> sets;
+   // What one target is called: a chord, or an interval of two notes.
+   std::string unit{"chord"};
 };
 
 // Shows whatever is played, spelled for the key.
@@ -47,6 +52,8 @@ struct PracticeOptions
    bool sprint{false};
    // Show where to play after a few seconds.
    bool fretboard_hint{true};
+   // Show the next few single notes as well, to read ahead.
+   bool read_ahead{true};
 
    bool operator==(const PracticeOptions&) const = default;
 };

@@ -12,6 +12,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <functional>
 #include <string>
 #include <utility>
 
@@ -19,7 +21,7 @@ namespace
 {
 
 constexpr float CENTER_X = ui::CANVAS_SIZE.x / 2.f;
-constexpr float STAFF_LEFT = 220.f;
+constexpr float STAFF_LEFT = 110.f;
 constexpr float STAFF_WIDTH = ui::CANVAS_SIZE.x - (2.f * STAFF_LEFT);
 
 // Vertical positions follow from the staff position of a note or line.
@@ -37,10 +39,18 @@ constexpr sf::Vector2f NOTE_CENTER{97.5f, 222.f};
 constexpr float CLEF_X = STAFF_LEFT + 170.f;
 constexpr float CLEF_Y = 120.f;
 constexpr sf::Vector2f ACCIDENTAL_OFFSET{30.f, 64.f}; // from the note's origin
+// Accidentals are about five staff positions tall. Closer ones go side by side.
+constexpr int ACCIDENTAL_CLEARANCE = 6;
+constexpr float ACCIDENTAL_COLUMN_STEP = 32.f;
 
-// Notes stay clear of the longest key signature.
-constexpr float NOTE_X = 560.f;
-constexpr float ADJACENT_NOTE_OFFSET = 36.f;
+// Notes stay clear of the longest key signature. When reading ahead, the next
+// notes follow at equal distances.
+constexpr float NOTE_X = CENTER_X;
+constexpr float QUEUE_STEP = 105.f;
+constexpr float UPCOMING_OPACITY = 0.4f;
+constexpr float SET_LABEL_Y = 62.f;
+// Almost the width of a note head, so that neighbours just touch.
+constexpr float ADJACENT_NOTE_OFFSET = 52.f;
 constexpr float KEY_SIGNATURE_X = STAFF_LEFT + 116.f;
 constexpr float KEY_SIGNATURE_SPACING = 22.f;
 
@@ -108,9 +118,33 @@ std::string_view hintFor(const Exercise& exercise)
    {
       return "Play any note to see it on the staff";
    }
-   return std::holds_alternative<ChordPractice>(exercise)
-             ? "Play the chord shown on the staff"
-             : "Play the note shown on the staff";
+   if (const auto* chords = std::get_if<ChordPractice>(&exercise))
+   {
+      return chords->unit == "chord" ? "Play the chord shown on the staff"
+                                     : "Play both notes shown on the staff together";
+   }
+   return "Play the note shown on the staff";
+}
+
+// The key signature the exercise is written in, if any.
+const KeySignature* keySignatureOf(const Exercise& exercise)
+{
+   if (const auto* freeplay = std::get_if<Freeplay>(&exercise))
+   {
+      return &freeplay->key_signature;
+   }
+   if (const auto* notes = std::get_if<NotePractice>(&exercise);
+       notes != nullptr and notes->key_signature.has_value())
+   {
+      return &*notes->key_signature;
+   }
+   return nullptr;
+}
+
+// How far the queue still has to move after a note was answered.
+float queueSlide(float arrival)
+{
+   return QUEUE_STEP * (1.f - arrival);
 }
 
 // The center of the note head.
@@ -142,6 +176,39 @@ std::vector<float> noteOffsets(std::span<const NoteOctave> notes)
       }
    }
    return offsets;
+}
+
+// Gives each accidental a column, counted leftwards from the one next to the
+// notes, so that accidentals of notes that are close together do not overlap.
+// As in printed music, the highest note gets the nearest column.
+std::vector<int> accidentalColumns(std::span<const SpelledNote> notes)
+{
+   const auto position = [&](std::size_t i) { return mapNoteToStaffIndex(notes[i].note); };
+   std::vector<std::size_t> order;
+   for (std::size_t i = 0; i < notes.size(); ++i)
+   {
+      if (notes[i].accidental.has_value())
+      {
+         order.push_back(i);
+      }
+   }
+   std::ranges::sort(order, std::ranges::greater{}, position);
+
+   std::vector<int> columns(notes.size(), 0);
+   std::vector<std::size_t> placed;
+   for (const std::size_t note : order)
+   {
+      const auto collides = [&](std::size_t other) {
+         return columns.at(other) == columns.at(note)
+            and std::abs(position(other) - position(note)) < ACCIDENTAL_CLEARANCE;
+      };
+      while (std::ranges::any_of(placed, collides))
+      {
+         ++columns.at(note);
+      }
+      placed.push_back(note);
+   }
+   return columns;
 }
 
 // Blurs a row-major image along one axis. Pixels outside it are empty.
@@ -258,6 +325,23 @@ void StaffView::draw(
       return;
    }
 
+   // In a queue the current note slides into place and brightens.
+   Style current = style;
+   if (session.queue().size() > 1)
+   {
+      current.transform = sf::Transform{}.translate({queueSlide(style.arrival), 0.f});
+      current.opacity = std::lerp(UPCOMING_OPACITY, 1.f, style.arrival);
+      drawUpcoming(target, session, style.arrival);
+   }
+   drawCurrent(target, session, current, now);
+}
+
+void StaffView::drawCurrent(
+   sf::RenderTarget& target,
+   const PracticeSession& session,
+   const Style& style,
+   PracticeSession::TimePoint now) const
+{
    const theme::Theme& theme = theme::current();
    const sf::RenderStates states{style.transform};
    drawLedgerLines(
@@ -280,6 +364,35 @@ void StaffView::draw(
       }
    }
    drawNotes(target, session.notes(), ui::faded(theme.note, style.opacity), states);
+}
+
+void StaffView::drawUpcoming(
+   sf::RenderTarget& target,
+   const PracticeSession& session,
+   float arrival)
+{
+   const theme::Theme& theme = theme::current();
+   const std::deque<PracticeSession::Target>& queue = session.queue();
+   const bool several_sets = std::ranges::any_of(queue, [&](const auto& upcoming) {
+      return upcoming.title != queue.front().title;
+   });
+   for (std::size_t i = 1; i < queue.size(); ++i)
+   {
+      // The last one has just joined the queue.
+      const float opacity = UPCOMING_OPACITY * (i + 1 == queue.size() ? arrival : 1.f);
+      const float x = (static_cast<float>(i) * QUEUE_STEP) + queueSlide(arrival);
+      const sf::RenderStates states{sf::Transform{}.translate({x, 0.f})};
+      drawLedgerLines(target, queue[i].notes, ui::faded(theme.ledger, opacity), states);
+      drawNotes(target, queue[i].notes, ui::faded(theme.note, opacity), states);
+      if (several_sets)
+      {
+         sf::Text label = ui::makeText(queue[i].title, 15.f, true);
+         label.setFillColor(ui::faded(theme.text_title, opacity / UPCOMING_OPACITY * 0.7f));
+         const sf::FloatRect bounds = label.getGlobalBounds();
+         label.move(sf::Vector2f{NOTE_X + x, SET_LABEL_Y} - bounds.getCenter());
+         target.draw(label);
+      }
+   }
 }
 
 sf::Vector2f StaffView::centerOf(std::span<const SpelledNote> notes)
@@ -367,9 +480,9 @@ void StaffView::drawStaff(sf::RenderTarget& target, const Exercise& exercise)
    clef.setPosition({CLEF_X, CLEF_Y});
    target.draw(clef);
 
-   if (const auto* freeplay = std::get_if<Freeplay>(&exercise))
+   if (const KeySignature* signature = keySignatureOf(exercise))
    {
-      const KeySignature& key = freeplay->key_signature;
+      const KeySignature& key = *signature;
       sf::Text accidental =
          makeGlyph(accidentalGlyph(key.accidental), ACCIDENTAL_SIZE, theme.clef);
       float x = KEY_SIGNATURE_X;
@@ -391,14 +504,18 @@ void StaffView::drawLedgerLines(
 {
    const auto position = [](const SpelledNote& note) { return mapNoteToStaffIndex(note.note); };
    const auto [lowest, highest] = std::ranges::minmax(notes, {}, position);
+   // Long enough for note heads that were shifted aside.
+   std::vector<NoteOctave> heads;
+   std::ranges::transform(notes, std::back_inserter(heads), &SpelledNote::note);
+   const float width = LEDGER_WIDTH + std::ranges::max(noteOffsets(heads));
    const float left = NOTE_X - (LEDGER_WIDTH / 2.f);
    for (int line = BOTTOM_LINE - 2; line >= position(lowest); line -= 2)
    {
-      drawLine(target, line, left, LEDGER_WIDTH, color, states);
+      drawLine(target, line, left, width, color, states);
    }
    for (int line = TOP_LINE + 2; line <= position(highest); line += 2)
    {
-      drawLine(target, line, left, LEDGER_WIDTH, color, states);
+      drawLine(target, line, left, width, color, states);
    }
 }
 
@@ -411,6 +528,7 @@ void StaffView::drawNotes(
    std::vector<NoteOctave> positions;
    std::ranges::transform(notes, std::back_inserter(positions), &SpelledNote::note);
    const std::vector<float> offsets = noteOffsets(positions);
+   const std::vector<int> columns = accidentalColumns(notes);
 
    sf::Text head = makeGlyph(NOTE_GLYPH, GLYPH_SIZE, color);
    for (std::size_t i = 0; i < notes.size(); ++i)
@@ -420,9 +538,13 @@ void StaffView::drawNotes(
       target.draw(head, states);
       if (notes[i].accidental.has_value())
       {
+         // Accidentals stand to the left of every note head, also of those
+         // that were shifted aside.
          sf::Text accidental =
             makeGlyph(accidentalGlyph(*notes[i].accidental), ACCIDENTAL_SIZE, color);
-         accidental.setPosition(origin + ACCIDENTAL_OFFSET);
+         const float column = static_cast<float>(columns.at(i)) * ACCIDENTAL_COLUMN_STEP;
+         accidental.setPosition(
+            notePosition(positions.at(i), -column) - NOTE_CENTER + ACCIDENTAL_OFFSET);
          target.draw(accidental, states);
       }
    }

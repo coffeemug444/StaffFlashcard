@@ -1,5 +1,6 @@
 #include "music/chords.hpp"
 #include "music/fretboard.hpp"
+#include "music/intervals.hpp"
 #include "music/note.hpp"
 #include "music/scales.hpp"
 
@@ -17,7 +18,13 @@ namespace
 {
 
 constexpr std::array KEYS = {
-   Key::MAJOR, Key::MINOR, Key::MAJOR_PENTATONIC, Key::MINOR_PENTATONIC};
+   Key::MAJOR, Key::MINOR, Key::MAJOR_PENTATONIC, Key::MINOR_PENTATONIC,
+   Key::DORIAN, Key::PHRYGIAN, Key::LYDIAN, Key::MIXOLYDIAN, Key::LOCRIAN,
+   Key::HARMONIC_MINOR, Key::MELODIC_MINOR};
+// These are spelled from every root in ROOT_NOTES as it is.
+constexpr std::array ORIGINAL_KEYS = {
+   Key::MAJOR, Key::MINOR, Key::MAJOR_PENTATONIC, Key::MINOR_PENTATONIC,
+   Key::HARMONIC_MINOR, Key::MELODIC_MINOR};
 constexpr std::array<int, 6> ALL_STRINGS = {0, 1, 2, 3, 4, 5};
 constexpr std::array<int, 9> ALL_POSITIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9};
 
@@ -57,12 +64,44 @@ TEST_CASE("scales are spelled with one letter per degree")
    CHECK(spelled(getNotesForKey(Note::A, Key::MINOR_PENTATONIC)) == "A C D E G");
    for (const Note root : ROOT_NOTES)
    {
+      for (const Key key : ORIGINAL_KEYS)
+      {
+         CHECK(rootForKey(root, key) == root);
+      }
       for (const Key key : KEYS)
       {
-         CHECK_NOTHROW(getNotesForKey(root, key));
+         const Note spelled_root = rootForKey(root, key);
+         CHECK(toneIndex(spelled_root) == toneIndex(root));
+         CHECK_NOTHROW(getNotesForKey(spelled_root, key));
+         const KeySignature signature = keySignatureForKey(spelled_root, key);
+         CHECK(signature.positions.size() <= 7);
       }
    }
    CHECK_THROWS(getNotesForKey(Note::Gs, Key::MAJOR));
+}
+
+TEST_CASE("modes and altered minors are spelled against their key signature")
+{
+   CHECK(spelled(getNotesForKey(Note::D, Key::DORIAN)) == "D E F G A B C");
+   CHECK(keySignatureForKey(Note::D, Key::DORIAN).positions.empty());
+   CHECK(spelled(getNotesForKey(Note::F, Key::LYDIAN)) == "F G A B C D E");
+   CHECK(spelled(getNotesForKey(Note::A, Key::HARMONIC_MINOR)) == "A B C D E F G#");
+   CHECK(spelled(getNotesForKey(Note::A, Key::MELODIC_MINOR)) == "A B C D E F# G#");
+
+   // C# Lydian would need an F double sharp, and Ab Locrian a B double flat.
+   CHECK(rootForKey(Note::Cs, Key::LYDIAN) == Note::Db);
+   CHECK(spelled(getNotesForKey(Note::Db, Key::LYDIAN)) == "Db Eb F G Ab Bb C");
+   CHECK(keySignatureForKey(Note::Db, Key::LYDIAN).positions.size() == 4);
+   CHECK(rootForKey(Note::Ab, Key::LOCRIAN) == Note::Gs);
+
+   // The raised seventh is written out; the rest comes from the signature.
+   const KeySignature signature = keySignatureForKey(Note::Cs, Key::HARMONIC_MINOR);
+   CHECK(signature.positions.size() == 4);
+   const SpelledNote leading_tone = spellInKey({Note::Bs, 1}, signature);
+   CHECK(leading_tone.note == NoteOctave{Note::Bs, 1});
+   CHECK(leading_tone.accidental == NoteModifier::SHARP);
+   CHECK_FALSE(spellInKey({Note::Fs, 1}, signature).accidental.has_value());
+   CHECK(spellInKey({Note::F, 1}, signature).accidental == NoteModifier::NATURAL);
 }
 
 TEST_CASE("scale practice only asks for playable notes")
@@ -71,7 +110,7 @@ TEST_CASE("scale practice only asks for playable notes")
    {
       for (const Key key : KEYS)
       {
-         for (const NoteOctave& note : noteOctavesForKey(root, key))
+         for (const NoteOctave& note : noteOctavesForKey(rootForKey(root, key), key))
          {
             CHECK(noteOctaveIndex(note) >= 0);
             CHECK(mapNoteToStaffIndex(note) <= MAX_STAFF_POSITION);
@@ -236,4 +275,42 @@ TEST_CASE("pitch names count octaves from C")
    CHECK(pitchName({Note::Ds, 0}) == "D#3");
    CHECK(pitchName({Note::Eb, 1}) == "Eb3");
    CHECK(pitchName({Note::E, 2}) == "E4");
+}
+
+TEST_CASE("intervals are the right distance apart and playable in the position")
+{
+   for (const Note root : ROOT_NOTES)
+   {
+      for (const Interval& interval : INTERVALS)
+      {
+         const std::vector<ChordSet> sets = generateIntervalSets(root, interval, ALL_POSITIONS);
+         // A minor 2nd only fits a position on the G and B strings, or with an
+         // open string, so not every root has one.
+         CHECK((not sets.empty() or interval.degree.semitones == 1));
+         for (const ChordSet& set : sets)
+         {
+            REQUIRE(set.strings.size() == 2);
+            CHECK(set.strings.back() - set.strings.front() <= 2);
+            for (const Chord& chord : set.chords)
+            {
+               REQUIRE(chord.size() == 2);
+               CHECK(toneIndex(chord.front().note) == toneIndex(root));
+               CHECK(noteOctaveIndex(chord.back()) - noteOctaveIndex(chord.front())
+                     == interval.degree.semitones);
+               CHECK(mapNoteToStaffIndex(chord.back()) - mapNoteToStaffIndex(chord.front())
+                     == interval.degree.letter_offset);
+               const std::vector<FretPlace> places = fingeringOf(chord, set);
+               const auto [low, high] = std::ranges::minmax(places, {}, &FretPlace::fret);
+               CHECK((low.fret == 0 or high.fret - low.fret <= 3));
+            }
+         }
+      }
+   }
+   const std::array<int, 1> fifth_position = {5};
+   const std::vector<ChordSet> thirds =
+      generateIntervalSets(Note::C, INTERVALS.at(3), fifth_position);
+   REQUIRE_FALSE(thirds.empty());
+   CHECK(thirds.front().name == "C major 3rd");
+   CHECK(thirds.front().detail == "V - 6-5");
+   CHECK(thirds.front().chords.front() == Chord{{Note::C, 0}, {Note::E, 1}});
 }

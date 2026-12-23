@@ -7,6 +7,7 @@
 #include "game/settings.hpp"
 #include "ui/audioSetup.hpp"
 #include "ui/practiceScreen.hpp"
+#include "ui/progressScreen.hpp"
 #include "ui/staffSetup.hpp"
 #include "ui/summaryScreen.hpp"
 #include "ui/tunerScreen.hpp"
@@ -37,17 +38,23 @@ private:
       PRACTICE_SETUP,
       RUNNING,
       SUMMARY,
-      TUNER
+      TUNER,
+      PROGRESS
    };
 
    void pollEvents();
    // Calls a mouse handler of everything on screen.
    void sendToWidgets(void (Interactive::*handler)(sf::Vector2f), sf::Vector2i pixel);
    void handleKeyPressed(const sf::Event::KeyPressed& event);
+   // Keys that only work on the practice setup. Returns whether it was one.
+   bool handleSetupKey(sf::Keyboard::Key key);
+   // Remembers the window and the history, and closes.
+   void close();
    void draw();
 
    // Returns false, leaving the stage unchanged, if the device cannot be used.
    bool selectSavedDevice();
+   // Listens to the device on the audio setup, to show its input level.
    void pickDevice(const std::string& device);
 
    void showAudioSetup();
@@ -58,9 +65,10 @@ private:
    // Shows the summary, or the practice setup after a very short session.
    void finishExercise();
    void saveSettings() const;
-   void saveHistory() const;
+   void saveHistory();
 
    void showTuner();
+   void showProgress();
    // Starts recording. If that fails, returns to the audio setup and returns
    // false.
    bool listen();
@@ -72,6 +80,11 @@ private:
    // Changes the stage, or just the theme, with a short cross-fade.
    void switchStage(Stage stage);
    void toggleTheme();
+   void toggleFullscreen();
+   // Applies what a newly created window does not keep.
+   void setUpWindow();
+   // Keeps the size and position for the next start, unless it is fullscreen.
+   void rememberWindow();
    void beginTransition();
    void drawStage(sf::RenderTarget& target);
    void drawTransition();
@@ -90,10 +103,12 @@ private:
    std::string m_exercise_name;
    DetectionChannel m_channel;
    AudioProcessor m_audio_processor; // uses m_channel
+   Clock::time_point m_last_history_save;
 
    AudioSetup m_audio_setup;
    StaffSetup m_staff_setup;
    PracticeScreen m_practice_screen; // uses m_session
    SummaryScreen m_summary_screen;
    TunerScreen m_tuner_screen;
+   ProgressScreen m_progress_screen;
 };

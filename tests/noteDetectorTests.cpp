@@ -1,6 +1,7 @@
 #include "audio/noteDetector.hpp"
 #include "music/chords.hpp"
 #include "music/fretboard.hpp"
+#include "music/intervals.hpp"
 
 #include <doctest/doctest.h>
 
@@ -123,4 +124,63 @@ TEST_CASE("a chord is reported only once it is stable")
    CHECK_FALSE(detector.analyse(window, chord).empty());
    detector.reset();
    CHECK(detector.analyse(window, chord).empty());
+}
+
+TEST_CASE("intervals are recognised in every position")
+{
+   constexpr std::array<int, 9> POSITIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+   int total = 0;
+   int missed = 0;
+   for (const Note root : ROOT_NOTES)
+   {
+      for (const Interval& interval : INTERVALS)
+      {
+         for (const ChordSet& set : generateIntervalSets(root, interval, POSITIONS))
+         {
+            for (const Chord& chord : set.chords)
+            {
+               ++total;
+               if (pitchSet(detectStable(chord, chord)) != pitchSet(chord))
+               {
+                  ++missed;
+                  MESSAGE("missed " << set.name << " " << set.detail << ": " << describe(chord));
+               }
+            }
+         }
+      }
+   }
+   CHECK(total > 500);
+   CHECK(missed == 0);
+}
+
+TEST_CASE("one note of an interval is not taken for both")
+{
+   constexpr std::array<int, 9> POSITIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+   int total = 0;
+   int fooled = 0;
+   for (const Note root : ROOT_NOTES)
+   {
+      for (const Interval& interval : INTERVALS)
+      {
+         for (const ChordSet& set : generateIntervalSets(root, interval, POSITIONS))
+         {
+            for (const Chord& chord : set.chords)
+            {
+               for (const NoteOctave& alone : chord)
+               {
+                  ++total;
+                  const std::array played = {alone};
+                  if (pitchSet(detectStable(played, chord)) == pitchSet(chord))
+                  {
+                     ++fooled;
+                     MESSAGE("fooled by " << describe(played) << "for " << set.name << " "
+                                          << set.detail);
+                  }
+               }
+            }
+         }
+      }
+   }
+   CHECK(total > 1000);
+   CHECK(fooled == 0);
 }

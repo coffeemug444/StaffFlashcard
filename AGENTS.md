@@ -4,7 +4,7 @@
 
 - Configure/build from repo root: `cmake -S . -B build && cmake --build build -j`. Defaults to a Release build.
 - Tests: `ctest --test-dir build --output-on-failure` (doctest, in `tests/`). Disable with `-DBUILD_TESTING=OFF`.
-- Binary: `build/bin/StaffFlashcard`. It finds `font.ttf`, `saved_device.dat`, `saved_selection.dat`, `settings.dat` and `practice_history.dat` next to the executable (`appFile()` in `src/platform/appPaths.*`), so the working directory does not matter. Missing `.dat` files are created.
+- Binary: `build/bin/StaffFlashcard`. It finds `font.ttf`, `saved_device.dat`, `saved_selection.dat`, `settings.dat` and `practice_history.dat` next to the executable (`appFile()` in `src/platform/appPaths.*`), so the working directory does not matter. Missing `.dat` files are created. They are saved by writing a `.tmp` file and renaming it.
 - CMake fetches SFML 3.0.0 and doctest via `FetchContent` (network needed on a fresh configure). Requires CMake >= 3.28 and C++23.
 - No globbing: add new `.cpp` files explicitly in `CMakeLists.txt` or `tests/CMakeLists.txt`.
 - `resource/font.ttf` is copied to `build/bin` at configure time.
@@ -18,28 +18,31 @@
 `flashcard_core` is a static library with everything that needs neither a window nor an audio device. Keep SFML out of it so it stays testable. The rest is linked into the app directly.
 
 Core:
-- `src/music/`: `note` (spellings, pitch and staff indices), `scales` (scales, key signatures, spelling in a key), `fretboard` (strings and positions), `chords` (qualities and voicings). `glyphs.hpp` holds Unicode musical glyphs.
+- `src/music/`: `note` (spellings, pitch and staff indices), `scales` (scales and modes, key signatures, spelling in a key), `fretboard` (strings and positions), `chords` (qualities and voicings), `intervals` (two notes on neighbouring strings, as chord sets). `glyphs.hpp` holds Unicode musical glyphs.
 - `src/audio/noteDetector`: analyses one 250 ms Hann window with exact-frequency Goertzel filters from 55 Hz (A1). Scores single notes, or checks a chord target and reports it after 3 stable windows.
 - `src/audio/pitch`: the tuner's pitch measurement (autocorrelation). Unlike `noteDetector` it works for strings that are far out of tune.
 - `src/audio/detectionChannel`: the only state shared with the audio thread. Each target has a generation; detections for an older target are dropped. While tuning it carries pitch readings instead.
-- `src/game/`: `exercise` (what to practise, a variant of notes, chords or freeplay), `practiceSelection` (setup choices, their file format, and building an exercise), `practiceSession` (the rules: random choice, 500 ms timeout after each target, 3 consecutive correct guesses to advance, feedback, sprints, when to reveal the places to play), `practiceHistory` (answer times, smart practice weights, best scores), `sessionSummary`, `settings`. Time and the random seed are passed in.
+- `src/game/`: `exercise` (what to practise, a variant of notes, chords or freeplay; intervals are chords of two notes), `practiceSelection` (setup choices, their file format, and building an exercise), `practiceSession` (the rules: random choice, a queue of the next notes when reading ahead, 500 ms timeout after each target, 3 consecutive correct guesses to advance, 3 consecutive detections of one wrong note for a mistake, feedback, sprints, when to reveal the places to play), `practiceHistory` (answer times and mistake rates, smart practice weights, best scores, one line per session), `sessionSummary`, `progress` (the history arranged for the progress screen), `settings`. Time, the date and the random seed are passed in.
 
 App:
-- `src/app.*`: `App` owns the window and the stages `AUDIO_SETUP` -> `PRACTICE_SETUP` -> `RUNNING` -> `SUMMARY`, plus `TUNER`, and cross-fades between them. It records only while `RUNNING` or `TUNER`. The saved device is selected at startup if available. Device failures return to the audio setup with a message. `App` also moves detections from the channel into the session.
+- `src/app.*`: `App` owns the window and the stages `AUDIO_SETUP` -> `PRACTICE_SETUP` -> `RUNNING` -> `SUMMARY`, plus `TUNER` and `PROGRESS`, and cross-fades between them. It records while `RUNNING` or `TUNER`, and on the audio setup once a device was clicked, to show its input level. The saved device is selected at startup if available. Device failures return to the audio setup with a message. `App` also moves detections from the channel into the session.
 - `src/audio/audioProcessor`: SFML `SoundRecorder` that runs the detector, or the pitch measurement while tuning, every 50 ms.
-- `src/ui/`: `Interactive` is the interface of widgets, groups and screens. `Clickable` implements button behaviour and styling for the controls in `widgets.hpp`; `ButtonGroup` lays out a grid of toggles, single- or multi-choice. `AudioSetup` and `StaffSetup` are the setup screens; `PracticeScreen` shows the session with `StaffView` and `ReactingNotes`; `SummaryScreen` and `TunerScreen` are the others. `drawFretboard` is shared by the hint and the heatmap.
+- `src/ui/`: `Interactive` is the interface of widgets, groups and screens. `Clickable` implements button behaviour and styling for the controls in `widgets.hpp`; `ButtonGroup` lays out a grid of toggles, single- or multi-choice. `AudioSetup` and `StaffSetup` are the setup screens; `PracticeScreen` shows the session with `StaffView` and `ReactingNotes`; `SummaryScreen`, `ProgressScreen` and `TunerScreen` are the others. `drawFretboard` is shared by the hint, the chord diagram and the heatmaps (`drawHeatmap`).
 - `src/ui/canvas.hpp`: every screen is laid out on a 960x640 canvas that is scaled to the window.
 - `src/ui/theme`: both themes. Look colours up with `theme::current()` while drawing, never earlier, so that switching applies at once.
 
-Keys: `Enter` starts from the practice setup or cheats while running (counts as one correct guess), `Backspace` goes back a stage (from `RUNNING` to the summary if at least 5 targets were answered), `Escape` closes.
+Keys: `Enter` starts from the practice setup or cheats while running (counts as one correct guess), `Backspace` goes back a stage (from `RUNNING` to the summary if at least 5 targets were answered), `Escape` closes, `F11` toggles fullscreen and `L` the theme. On the practice setup, `1`-`6` and the arrows choose the mode, `T` opens the tuner and `P` the progress screen.
 
 ## Gotchas
 
-- `practice_history.dat` identifies notes by `pitchName()`, chords by their set name and sprint scores by `describeExercise()`. Changing those texts orphans saved results.
+- `practice_history.dat` identifies notes by `noteItem()` (`pitchName()`, plus `" @"` and the string name where the exercise allows only one place: `"B3 @G"`), chords and intervals by their set name, and sprint scores by `describeExercise()`. Changing those texts orphans saved results. Old `time` lines are still read; items are written as `item` lines.
+- Minor 2nds on the low E string are left out of the intervals: the detector cannot tell one of the notes from both there.
+- `spellNoteInKey()` respells a heard pitch; `spellInKey()` keeps a written note's spelling. Scale notes need the second (B# in C# harmonic minor must not become C natural).
 - `Note` groups enharmonic spellings in flat/natural/sharp triplets, and `letterIndex()`, `getModifier()` and `makeNote()` rely on that order. Compare pitches with `toneIndex()` (0..11, A = 0) or `noteOctaveIndex()` (semitones above the open low E), never with enum values.
 - Octaves run from E to D#, so `{Eb, 1}` and `{Ds, 0}` are the same pitch.
 - `ROOT_NOTES` spellings are chosen so that every scale needs at most single accidentals; the tests check this. Chords may respell their root for the same reason (e.g. B# diminished 7th).
-- `saved_selection.dat` stores indices into `ROOT_NOTES`, `SCALES`, `FRET_POSITION_NAMES`, `STRING_NAMES` and `allChordQualities()`, and the values of `PracticeMode`. Reordering any of them changes the meaning of saved files.
+- `saved_selection.dat` stores indices into `ROOT_NOTES`, `SCALES`, `FRET_POSITION_NAMES`, `STRING_NAMES`, `INTERVALS` and `allChordQualities()`, and the values of `PracticeMode`. Reordering any of them changes the meaning of saved files; appending is safe.
+- Scales are spelled from `rootForKey()`, not from the `ROOT_NOTES` entry itself, because some modes need the other spelling of the root.
 - Low semitones are only about one DFT bin apart, so a low note leaks into its neighbours; `windowLeakage()` accounts for that when looking for extra chord notes.
-- `AudioSetup::setDevices` destroys its buttons, so it must not be called from their click callback.
+- `AudioSetup::setDevices` destroys its buttons, so it must not be called from their click callback. `App::pickDevice` therefore reports errors itself instead of calling `showAudioSetup()` or `listen()`.
 - `bs_assert` from `src/bs_assert.hpp` throws `std::logic_error` on failure and is not disabled by `NDEBUG`. `main` reports uncaught exceptions and exits with an error.

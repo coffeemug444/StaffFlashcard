@@ -17,11 +17,12 @@ public:
    sf::Transform arrivalTransform(ui::TimePoint now) const;
    float arrivalOpacity(ui::TimePoint now) const;
 
+   // From 0 to 1 while the notes of a new target arrive.
+   float arrival(ui::TimePoint now) const;
+
    void drawDeparture(sf::RenderTarget& target, ui::TimePoint now) const;
 
 private:
-   float arrival(ui::TimePoint now) const;
-
    int m_target_number{0};
    std::vector<SpelledNote> m_notes;
    std::vector<SpelledNote> m_departing;

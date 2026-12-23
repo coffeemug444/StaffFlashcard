@@ -2,6 +2,7 @@
 
 #include "game/exercise.hpp"
 #include "music/fretboard.hpp"
+#include "music/intervals.hpp"
 #include "music/scales.hpp"
 
 #include <array>
@@ -19,9 +20,10 @@ enum class PracticeMode : std::uint8_t
    POSITIONS = 1,
    STRINGS = 2,
    CHORDS = 3,
-   FREEPLAY = 4
+   FREEPLAY = 4,
+   INTERVALS = 5
 };
-inline constexpr std::size_t PRACTICE_MODE_COUNT = 5;
+inline constexpr std::size_t PRACTICE_MODE_COUNT = 6;
 
 struct ScaleSpec
 {
@@ -30,11 +32,19 @@ struct ScaleSpec
    std::string_view name;
 };
 
-inline constexpr std::array<ScaleSpec, 4> SCALES = {{
+// Saved selections store indices into this, so only append to it.
+inline constexpr std::array<ScaleSpec, 11> SCALES = {{
    {Key::MAJOR, "Major", "major"},
    {Key::MINOR, "Minor", "minor"},
    {Key::MAJOR_PENTATONIC, "Major Pentatonic", "major pentatonic"},
    {Key::MINOR_PENTATONIC, "Minor Pentatonic", "minor pentatonic"},
+   {Key::HARMONIC_MINOR, "Harmonic Minor", "harmonic minor"},
+   {Key::MELODIC_MINOR, "Melodic Minor", "melodic minor"},
+   {Key::DORIAN, "Dorian", "Dorian"},
+   {Key::PHRYGIAN, "Phrygian", "Phrygian"},
+   {Key::LYDIAN, "Lydian", "Lydian"},
+   {Key::MIXOLYDIAN, "Mixolydian", "Mixolydian"},
+   {Key::LOCRIAN, "Locrian", "Locrian"},
 }};
 
 // Everything chosen on the setup screen. Choices of inactive modes are kept.
@@ -55,6 +65,9 @@ struct PracticeSelection
    std::array<bool, 9> chord_qualities{}; // ordered like allChordQualities()
    std::array<bool, FRET_POSITION_NAMES.size()> chord_positions{};
    bool top_three_strings{false};
+
+   std::array<bool, INTERVALS.size()> intervals{};
+   std::array<bool, FRET_POSITION_NAMES.size()> interval_positions{};
 
    bool operator==(const PracticeSelection&) const = default;
 };

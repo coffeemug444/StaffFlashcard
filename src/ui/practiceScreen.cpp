@@ -22,6 +22,7 @@ void PracticeScreen::draw(sf::RenderTarget& target, sf::RenderStates /*states*/)
    const StaffView::Style style{
       .transform = m_reacting_notes.arrivalTransform(m_now),
       .opacity = m_reacting_notes.arrivalOpacity(m_now),
+      .arrival = m_reacting_notes.arrival(m_now),
    };
    m_staff_view.draw(target, m_session, style, m_now);
    m_reacting_notes.drawDeparture(target, m_now);

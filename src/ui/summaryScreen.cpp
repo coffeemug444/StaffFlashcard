@@ -1,12 +1,11 @@
 #include "summaryScreen.hpp"
 
-#include "ui/animation.hpp"
+#include "game/practiceHistory.hpp"
 #include "ui/canvas.hpp"
 #include "ui/fretboardView.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <format>
 #include <string_view>
 #include <utility>
@@ -19,13 +18,8 @@ constexpr float WIDTH = ui::CANVAS_SIZE.x - (2.f * LEFT);
 constexpr float TITLE_TOP = 32.f;
 constexpr float SUBTITLE_TOP = 74.f;
 constexpr sf::FloatRect HEATMAP_AREA{{LEFT, 128.f}, {WIDTH, 216.f}};
-constexpr float LEGEND_Y = 368.f;
 constexpr float FOOTER_TOP = 564.f;
 constexpr sf::Vector2f BUTTON_SIZE{200.f, ui::BUTTON_HEIGHT};
-
-// The heatmap has the same scale in every session, so that they compare.
-constexpr float FAST_SECONDS = 1.f;
-constexpr float SLOW_SECONDS = 5.f;
 
 struct ListLayout
 {
@@ -34,16 +28,11 @@ struct ListLayout
    std::size_t rows;
 };
 constexpr ListLayout NOTE_LIST{.top = 420.f, .columns = 6, .rows = 1};
-constexpr ListLayout CHORD_LIST{.top = 140.f, .columns = 2, .rows = 6};
+// Chords are listed on the left half, beside the diagram of the slowest one.
+constexpr ListLayout CHORD_LIST{.top = 140.f, .columns = 1, .rows = 6};
+constexpr float DIAGRAM_LEFT = LEFT + (WIDTH / 2.f);
+constexpr sf::FloatRect DIAGRAM_AREA{{DIAGRAM_LEFT, 218.f}, {WIDTH / 2.f, 150.f}};
 constexpr float LIST_ROW_HEIGHT = 58.f;
-
-sf::Color heatColor(float seconds)
-{
-   const theme::Theme& theme = theme::current();
-   const float heat =
-      std::clamp((seconds - FAST_SECONDS) / (SLOW_SECONDS - FAST_SECONDS), 0.f, 1.f);
-   return ui::mixColors(theme.heat_fast, theme.heat_slow, heat);
-}
 
 } // namespace
 
@@ -53,6 +42,7 @@ SummaryScreen::SummaryScreen(
    : m_title{"", 30.f, &theme::Theme::text_primary, true}
    , m_subtitle{"", 16.f, &theme::Theme::text_secondary}
    , m_list_title{"", 16.f, &theme::Theme::text_secondary, true}
+   , m_diagram_title{"", 20.f, &theme::Theme::text_primary, true}
    , m_setup_button{"Change setup", std::move(change_setup), BUTTON_SIZE}
    , m_again_button{
         "Play again", std::move(play_again), BUTTON_SIZE, ui::ButtonStyle::PRIMARY}
@@ -65,26 +55,36 @@ void SummaryScreen::show(
    const std::string& title,
    const std::string& remark,
    SessionSummary summary,
-   bool chords)
+   std::string_view unit)
 {
+   const bool chords = unit != "note";
    m_summary = std::move(summary);
    m_chords = chords;
 
    m_title.setString(title);
    m_title.placeLeft(LEFT, TITLE_TOP);
-   const std::string_view unit = chords ? "chord" : "note";
    std::string subtitle = std::format(
       "{} {}{} answered", m_summary.answers, unit, m_summary.answers == 1 ? "" : "s");
    if (m_summary.answers > 0)
    {
       subtitle += std::format(", {:.1f} seconds on average", m_summary.average_seconds);
    }
+   if (m_summary.mistakes > 0)
+   {
+      subtitle += std::format(", {} missed", m_summary.mistakes);
+   }
    m_subtitle.setString(subtitle + ". " + remark);
    m_subtitle.placeLeft(LEFT, SUBTITLE_TOP);
 
    const ListLayout& layout = chords ? CHORD_LIST : NOTE_LIST;
-   m_list_title.setString(chords ? "Slowest chords" : "Slowest notes");
+   m_list_title.setString(std::format("Slowest {}s", unit));
    m_list_title.placeLeft(LEFT, layout.top);
+   if (chords and not m_summary.items.empty())
+   {
+      m_diagram_title.setString(
+         std::format("Your slowest: {}", m_summary.items.front().name));
+      m_diagram_title.placeLeft(DIAGRAM_LEFT, layout.top + 34.f);
+   }
    m_list.clear();
    const std::size_t count =
       std::min(m_summary.items.size(), layout.columns * layout.rows);
@@ -95,11 +95,14 @@ void SummaryScreen::show(
          + (static_cast<float>(i / layout.rows) * WIDTH / static_cast<float>(layout.columns));
       const float y =
          layout.top + 34.f + (static_cast<float>(i % layout.rows) * LIST_ROW_HEIGHT);
-      m_list.emplace_back(item.name, 20.f, &theme::Theme::text_primary, true)
+      m_list.emplace_back(itemLabel(item.name), 20.f, &theme::Theme::text_primary, true)
          .placeLeftMiddle(x, y + 10.f);
-      m_list
-         .emplace_back(
-            std::format("{:.1f} s", item.seconds), 15.f, &theme::Theme::text_secondary)
+      std::string detail = std::format("{:.1f} s", item.seconds);
+      if (item.mistakes > 0)
+      {
+         detail += std::format(", {} missed", item.mistakes);
+      }
+      m_list.emplace_back(detail, 15.f, &theme::Theme::text_secondary)
          .placeLeftMiddle(x, y + 34.f);
    }
 }
@@ -128,7 +131,17 @@ void SummaryScreen::draw(sf::RenderTarget& target, sf::RenderStates states) cons
    target.draw(m_subtitle, states);
    if (not m_chords)
    {
-      drawHeatmap(target);
+      ui::drawHeatmap(target, HEATMAP_AREA, m_summary.places);
+   }
+   else if (not m_summary.items.empty())
+   {
+      target.draw(m_diagram_title, states);
+      std::vector<ui::FretMarker> markers;
+      for (const FretPlace& place : m_summary.items.front().places)
+      {
+         markers.push_back({.place = place, .color = theme::current().marker});
+      }
+      ui::drawFretboard(target, DIAGRAM_AREA, markers);
    }
    if (not m_list.empty())
    {
@@ -140,40 +153,4 @@ void SummaryScreen::draw(sf::RenderTarget& target, sf::RenderStates states) cons
    }
    target.draw(m_setup_button, states);
    target.draw(m_again_button, states);
-}
-
-void SummaryScreen::drawHeatmap(sf::RenderTarget& target) const
-{
-   std::vector<ui::FretMarker> markers;
-   for (const SessionSummary::Place& place : m_summary.places)
-   {
-      markers.push_back({.place = place.place, .color = heatColor(place.seconds)});
-   }
-   ui::drawFretboard(target, HEATMAP_AREA, markers);
-
-   // The legend, right-aligned under the last fret.
-   constexpr int STEPS = 5;
-   constexpr float RADIUS = 8.f;
-   constexpr float STEP = 22.f;
-   constexpr float DOTS_LEFT = LEFT + WIDTH - 230.f;
-   for (int i = 0; i < STEPS; ++i)
-   {
-      const float seconds = std::lerp(
-         FAST_SECONDS, SLOW_SECONDS, static_cast<float>(i) / static_cast<float>(STEPS - 1));
-      sf::CircleShape dot{RADIUS};
-      dot.setOrigin({RADIUS, RADIUS});
-      dot.setPosition({DOTS_LEFT + (static_cast<float>(i) * STEP), LEGEND_Y});
-      dot.setFillColor(heatColor(seconds));
-      dot.setOutlineColor(theme::current().fret);
-      dot.setOutlineThickness(1.f);
-      target.draw(dot);
-   }
-   ui::Label fast{
-      std::format("{:.0f} s or less", FAST_SECONDS), 14.f, &theme::Theme::text_muted};
-   fast.placeLeftMiddle(DOTS_LEFT - 96.f, LEGEND_Y);
-   target.draw(fast);
-   ui::Label slow{
-      std::format("{:.0f} s or more", SLOW_SECONDS), 14.f, &theme::Theme::text_muted};
-   slow.placeLeftMiddle(DOTS_LEFT + (STEPS * STEP) - 4.f, LEGEND_Y);
-   target.draw(slow);
 }

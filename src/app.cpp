@@ -1,11 +1,17 @@
 #include "app.hpp"
 
 #include "platform/appPaths.hpp"
+#include "game/progress.hpp"
 #include "ui/canvas.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <system_error>
+#include <ctime>
 #include <fstream>
 #include <iostream>
 #include <optional>
@@ -25,21 +31,38 @@ constexpr int MIN_ANSWERS_FOR_SUMMARY = 5;
 constexpr sf::Vector2u MINIMUM_WINDOW_SIZE{480, 320};
 constexpr unsigned ANTI_ALIASING = 4;
 constexpr std::chrono::duration<float> TRANSITION_TIME{0.15f};
+constexpr std::chrono::seconds HISTORY_SAVE_INTERVAL{30};
+constexpr const char* WINDOW_TITLE = "Staff flashcard";
+constexpr int MAX_WINDOW_COORDINATE = 16384;
 
 constexpr sf::Vector2f THEME_BUTTON_SIZE{96.f, 34.f};
 constexpr sf::Vector2f THEME_BUTTON_POSITION{
    ui::CANVAS_SIZE.x - ui::CANVAS_MARGIN - THEME_BUTTON_SIZE.x, 30.f};
 
-// Failing to save is not worth interrupting practice for.
+// Writes a new file and then puts it in the place of the old one, so that a
+// crash while writing cannot damage what was saved before. Failing to save is
+// not worth interrupting practice for.
 template <typename Write>
 void saveFile(std::string_view name, Write write)
 {
-   std::ofstream file{appFile(name)};
-   write(file);
-   file.flush();
-   if (not file)
+   const std::filesystem::path path = appFile(name);
+   std::filesystem::path temporary = path;
+   temporary += ".tmp";
    {
-      std::cerr << "Could not write " << appFile(name).string() << '\n';
+      std::ofstream file{temporary};
+      write(file);
+      file.flush();
+      if (not file)
+      {
+         std::cerr << "Could not write " << temporary.string() << '\n';
+         return;
+      }
+   }
+   std::error_code error;
+   std::filesystem::rename(temporary, path, error);
+   if (error)
+   {
+      std::cerr << "Could not replace " << path.string() << ": " << error.message() << '\n';
    }
 }
 
@@ -51,6 +74,52 @@ std::ifstream openSavedFile(std::string_view name)
       saveFile(name, [](std::ostream&) {});
    }
    return std::ifstream{appFile(name)};
+}
+
+// The local date as YYYY-MM-DD.
+std::string today()
+{
+   const std::time_t now = std::time(nullptr);
+   std::array<char, 16> text{};
+   std::strftime(text.data(), text.size(), "%Y-%m-%d", std::localtime(&now));
+   return text.data();
+}
+
+// What one answer of the exercise is called.
+std::string unitOf(const Exercise& exercise)
+{
+   const auto* chords = std::get_if<ChordPractice>(&exercise);
+   return chords != nullptr ? chords->unit : "note";
+}
+
+sf::ContextSettings contextSettings()
+{
+   return sf::ContextSettings{.antiAliasingLevel = ANTI_ALIASING};
+}
+
+// The size of the window, or of the screen if it is fullscreen.
+sf::VideoMode videoModeFor(const Settings& settings)
+{
+   const sf::VideoMode desktop = sf::VideoMode::getDesktopMode();
+   if (settings.fullscreen)
+   {
+      return desktop;
+   }
+   if (not settings.window.has_value())
+   {
+      return sf::VideoMode{sf::Vector2u{ui::CANVAS_SIZE}};
+   }
+   return sf::VideoMode{{
+      std::clamp(settings.window->width, MINIMUM_WINDOW_SIZE.x,
+                 std::max(desktop.size.x, MINIMUM_WINDOW_SIZE.x)),
+      std::clamp(settings.window->height, MINIMUM_WINDOW_SIZE.y,
+                 std::max(desktop.size.y, MINIMUM_WINDOW_SIZE.y)),
+   }};
+}
+
+sf::State stateFor(const Settings& settings)
+{
+   return settings.fullscreen ? sf::State::Fullscreen : sf::State::Windowed;
 }
 
 Settings loadSettings()
@@ -83,16 +152,18 @@ void saveSelection(const PracticeSelection& selection)
 App::App()
    : m_settings{loadSettings()}
    , m_window{
-        sf::VideoMode{sf::Vector2u{ui::CANVAS_SIZE}},
-        "Staff flashcard",
+        videoModeFor(m_settings),
+        WINDOW_TITLE,
         sf::Style::Default,
-        sf::State::Windowed,
-        sf::ContextSettings{.antiAliasingLevel = ANTI_ALIASING}}
+        stateFor(m_settings),
+        contextSettings()}
    , m_theme_button{"Theme", [this] { toggleTheme(); }, THEME_BUTTON_SIZE}
    , m_history{loadHistory()}
    , m_session{std::random_device{}(), m_history}
    , m_audio_processor{m_channel}
-   , m_audio_setup{[this](const std::string& device) { pickDevice(device); }}
+   , m_audio_setup{
+        [this](const std::string& device) { pickDevice(device); },
+        [this] { showPracticeSetup(); }}
    , m_staff_setup{
         loadSelection(),
         m_settings.practice,
@@ -102,6 +173,7 @@ App::App()
            },
            .back = [this] { showAudioSetup(); },
            .open_tuner = [this] { showTuner(); },
+           .open_progress = [this] { showProgress(); },
            .selection_changed = saveSelection,
            .options_changed =
               [this](const PracticeOptions& options) {
@@ -113,10 +185,10 @@ App::App()
    , m_summary_screen{
         [this] { restartExercise(); }, [this] { showPracticeSetup(); }}
    , m_tuner_screen{[this] { showPracticeSetup(); }}
+   , m_progress_screen{[this] { showPracticeSetup(); }}
 {
    theme::set(m_settings.theme);
-   m_window.setFramerateLimit(FRAMERATE_LIMIT);
-   m_window.setMinimumSize(MINIMUM_WINDOW_SIZE);
+   setUpWindow();
    m_theme_button.setPosition(THEME_BUTTON_POSITION);
 
    m_audio_setup.setDevices(AudioProcessor::getAvailableDevices());
@@ -131,10 +203,22 @@ void App::run()
    while (m_window.isOpen())
    {
       pollEvents();
+      if (not m_window.isOpen())
+      {
+         break;
+      }
       if (m_stage == Stage::RUNNING)
       {
          updateSession();
          m_practice_screen.update(Clock::now());
+         if (Clock::now() - m_last_history_save > HISTORY_SAVE_INTERVAL)
+         {
+            saveHistory();
+         }
+      }
+      else if (m_stage == Stage::AUDIO_SETUP and m_audio_setup.isListening())
+      {
+         m_audio_setup.update(m_channel.pitch().level, Clock::now());
       }
       else if (m_stage == Stage::TUNER)
       {
@@ -142,7 +226,54 @@ void App::run()
       }
       draw();
    }
+}
+
+void App::close()
+{
+   rememberWindow();
+   saveSettings();
    saveHistory();
+   m_audio_processor.stop();
+   m_window.close();
+}
+
+void App::setUpWindow()
+{
+   m_window.setFramerateLimit(FRAMERATE_LIMIT);
+   m_window.setMinimumSize(MINIMUM_WINDOW_SIZE);
+   if (not m_settings.fullscreen and m_settings.window.has_value()
+       and std::abs(m_settings.window->x) < MAX_WINDOW_COORDINATE
+       and std::abs(m_settings.window->y) < MAX_WINDOW_COORDINATE)
+   {
+      m_window.setPosition({m_settings.window->x, m_settings.window->y});
+   }
+}
+
+void App::rememberWindow()
+{
+   if (m_settings.fullscreen or not m_window.isOpen())
+   {
+      return;
+   }
+   const sf::Vector2i position = m_window.getPosition();
+   const sf::Vector2u size = m_window.getSize();
+   m_settings.window =
+      WindowPlacement{.x = position.x, .y = position.y, .width = size.x, .height = size.y};
+}
+
+void App::toggleFullscreen()
+{
+   rememberWindow();
+   m_settings.fullscreen = not m_settings.fullscreen;
+   m_transition_start.reset(); // the previous frame has the old size
+   m_window.create(
+      videoModeFor(m_settings),
+      WINDOW_TITLE,
+      sf::Style::Default,
+      stateFor(m_settings),
+      contextSettings());
+   setUpWindow();
+   saveSettings();
 }
 
 void App::pollEvents()
@@ -153,7 +284,8 @@ void App::pollEvents()
    {
       if (event->is<sf::Event::Closed>())
       {
-         m_window.close();
+         close();
+         return;
       }
       else if (const auto* resized = event->getIf<sf::Event::Resized>())
       {
@@ -189,15 +321,29 @@ void App::sendToWidgets(void (Interactive::*handler)(sf::Vector2f), sf::Vector2i
 
 void App::handleKeyPressed(const sf::Event::KeyPressed& event)
 {
+   if (m_stage == Stage::PRACTICE_SETUP and handleSetupKey(event.code))
+   {
+      return;
+   }
    switch (event.code)
    {
    case sf::Keyboard::Key::Escape:
-      m_window.close();
+      close();
+      break;
+   case sf::Keyboard::Key::F11:
+      toggleFullscreen();
+      break;
+   case sf::Keyboard::Key::L:
+      toggleTheme();
       break;
    case sf::Keyboard::Key::Enter:
       if (m_stage == Stage::RUNNING)
       {
          cheat();
+      }
+      else if (m_stage == Stage::AUDIO_SETUP and m_audio_setup.isListening())
+      {
+         showPracticeSetup();
       }
       else if (m_stage == Stage::PRACTICE_SETUP)
       {
@@ -213,7 +359,8 @@ void App::handleKeyPressed(const sf::Event::KeyPressed& event)
       {
          finishExercise();
       }
-      else if (m_stage == Stage::SUMMARY or m_stage == Stage::TUNER)
+      else if (m_stage == Stage::SUMMARY or m_stage == Stage::TUNER
+               or m_stage == Stage::PROGRESS)
       {
          showPracticeSetup();
       }
@@ -224,6 +371,31 @@ void App::handleKeyPressed(const sf::Event::KeyPressed& event)
       break;
    default:
       break;
+   }
+}
+
+bool App::handleSetupKey(sf::Keyboard::Key key)
+{
+   using Key = sf::Keyboard::Key;
+   constexpr std::array NUMBER_KEYS = {
+      Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6};
+   constexpr std::array NUMPAD_KEYS = {
+      Key::Numpad1, Key::Numpad2, Key::Numpad3, Key::Numpad4, Key::Numpad5, Key::Numpad6};
+   for (const auto& keys : {NUMBER_KEYS, NUMPAD_KEYS})
+   {
+      if (const auto it = std::ranges::find(keys, key); it != keys.end())
+      {
+         m_staff_setup.selectMode(static_cast<std::size_t>(it - keys.begin()));
+         return true;
+      }
+   }
+   switch (key)
+   {
+   case Key::Left: m_staff_setup.stepMode(-1); return true;
+   case Key::Right: m_staff_setup.stepMode(1); return true;
+   case Key::T: showTuner(); return true;
+   case Key::P: showProgress(); return true;
+   default: return false;
    }
 }
 
@@ -244,9 +416,8 @@ void App::drawStage(sf::RenderTarget& target)
 
 void App::beginTransition()
 {
-   const sf::ContextSettings settings{.antiAliasingLevel = ANTI_ALIASING};
    if (m_previous_frame.getSize() != m_window.getSize()
-       and not m_previous_frame.resize(m_window.getSize(), settings))
+       and not m_previous_frame.resize(m_window.getSize(), contextSettings()))
    {
       return; // switch without a fade
    }
@@ -296,8 +467,9 @@ void App::saveSettings() const
    saveFile(SETTINGS_FILE, [&](std::ostream& out) { writeSettings(out, m_settings); });
 }
 
-void App::saveHistory() const
+void App::saveHistory()
 {
+   m_last_history_save = Clock::now();
    saveFile(HISTORY_FILE, [&](std::ostream& out) { m_history.write(out); });
 }
 
@@ -312,13 +484,22 @@ bool App::selectSavedDevice()
 
 void App::pickDevice(const std::string& device)
 {
+   // This runs in the click of a device button, so the list must stay as it
+   // is: showAudioSetup() and listen() would replace it.
+   m_audio_processor.stop();
    if (not m_audio_processor.setDevice(device))
    {
       m_audio_setup.showError("Could not open that input. Please choose another.");
       return;
    }
+   m_channel.setTuning(true); // the pitch readings carry the input level
+   if (not m_audio_processor.start(NoteDetector::SAMPLE_RATE))
+   {
+      m_audio_setup.showError("Could not record from that input. Please choose another.");
+      return;
+   }
    saveFile(DEVICE_FILE, [&](std::ostream& out) { out << device; });
-   showPracticeSetup();
+   m_audio_setup.setListening(device, Clock::now());
 }
 
 void App::showAudioSetup()
@@ -343,6 +524,7 @@ void App::startExercise(Exercise exercise, std::string name)
 {
    m_exercise_name = std::move(name);
    m_session.start(std::move(exercise), Clock::now(), m_settings.practice);
+   m_last_history_save = Clock::now();
    m_channel.setTuning(false);
    publishTarget();
    if (listen())
@@ -360,6 +542,13 @@ void App::showTuner()
       m_tuner_screen.reset(Clock::now());
       switchStage(Stage::TUNER);
    }
+}
+
+void App::showProgress()
+{
+   beginTransition(); // before the screen changes
+   m_progress_screen.show(summariseProgress(m_history));
+   m_stage = Stage::PROGRESS;
 }
 
 bool App::listen()
@@ -392,9 +581,21 @@ void App::finishExercise()
          remark = "Your best is " + std::to_string(*best) + ".";
       }
    }
+   const bool worth_keeping = sprint_finished or score >= MIN_ANSWERS_FOR_SUMMARY;
+   const SessionSummary summary = summarise(m_session.answers());
+   if (worth_keeping and score > 0)
+   {
+      m_history.recordSession({
+         .date = today(),
+         .answers = summary.answers,
+         .average_seconds = summary.average_seconds,
+         .mistakes = summary.mistakes,
+         .exercise = m_exercise_name,
+      });
+   }
    saveHistory();
 
-   if (not sprint_finished and score < MIN_ANSWERS_FOR_SUMMARY)
+   if (not worth_keeping)
    {
       showPracticeSetup();
       return;
@@ -404,8 +605,8 @@ void App::finishExercise()
    m_summary_screen.show(
       title,
       remark,
-      summarise(m_session.answers()),
-      std::holds_alternative<ChordPractice>(m_session.exercise()));
+      summary,
+      unitOf(m_session.exercise()));
    m_stage = Stage::SUMMARY;
 }
 
@@ -448,6 +649,7 @@ Interactive& App::currentScreen()
    case Stage::RUNNING: return m_practice_screen;
    case Stage::SUMMARY: return m_summary_screen;
    case Stage::TUNER: return m_tuner_screen;
+   case Stage::PROGRESS: return m_progress_screen;
    }
    std::unreachable();
 }

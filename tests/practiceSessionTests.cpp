@@ -285,3 +285,55 @@ TEST_CASE("the previous note is not a mistake while it rings on")
       CHECK(session.ghostNotes().front().note == previous.front());
    }
 }
+
+TEST_CASE("reading ahead keeps the next three notes in view")
+{
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   PracticeSession::TimePoint now = START;
+   session.start(positionPractice(1), now, {.read_ahead = true});
+   REQUIRE(session.queue().size() == 4);
+
+   for (int i = 0; i < 50; ++i)
+   {
+      const std::deque<PracticeSession::Target> before = session.queue();
+      CHECK(session.notes().front().note == before.front().notes.front().note);
+      CHECK(session.places() == before.front().places);
+      // No pitch class comes twice in a row.
+      for (std::size_t n = 1; n < before.size(); ++n)
+      {
+         CHECK(toneIndex(before[n].notes.front().note.note)
+               != toneIndex(before[n - 1].notes.front().note.note));
+      }
+
+      now += 1s;
+      while (not session.handleDetection(session.target(), now)) {}
+      const std::deque<PracticeSession::Target>& after = session.queue();
+      REQUIRE(after.size() == 4);
+      for (std::size_t n = 0; n < 3; ++n)
+      {
+         CHECK(after[n].notes.front().note == before[n + 1].notes.front().note);
+         CHECK(after[n].item == before[n + 1].item);
+      }
+   }
+   // The answers are those of the note that was current.
+   CHECK(session.answers().size() == 50);
+}
+
+TEST_CASE("only single notes are read ahead")
+{
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   session.start(positionPractice(1), START, {.read_ahead = false});
+   CHECK(session.queue().size() == 1);
+   session.start(freeplay(Note::C), START, {.read_ahead = true});
+   CHECK(session.queue().size() == 1);
+   const std::array<int, 6> strings = {0, 1, 2, 3, 4, 5};
+   const std::array<int, 1> positions = {1};
+   session.start(
+      ChordPractice{generateChordSets(Note::C, ChordQuality::MAJOR, positions, strings)},
+      START,
+      {.read_ahead = true});
+   CHECK(session.queue().size() == 1);
+   CHECK(session.notes().size() == 3);
+}

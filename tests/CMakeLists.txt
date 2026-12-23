@@ -14,6 +14,7 @@ add_executable(flashcard_tests
     practiceHistoryTests.cpp
     practiceSelectionTests.cpp
     practiceSessionTests.cpp
+    progressTests.cpp
     recordingTests.cpp
     settingsTests.cpp)
 target_link_libraries(flashcard_tests PRIVATE flashcard_core doctest::doctest)

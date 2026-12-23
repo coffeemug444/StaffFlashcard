@@ -57,6 +57,121 @@ TEST_CASE("the history survives a round trip and ignores damaged lines")
    CHECK_FALSE(loaded.bestScore("A").has_value());
 }
 
+TEST_CASE("mistakes and sessions survive a round trip, and old files still load")
+{
+   PracticeHistory history;
+   history.recordAnswer("B3 @G", 2.f, true);
+   history.recordAnswer("B3 @G", 2.f, false);
+   const PracticeHistory::Session session{
+      .date = "2026-12-23",
+      .answers = 14,
+      .average_seconds = 2.5f,
+      .mistakes = 3,
+      .exercise = "Strings E, A + sharps",
+   };
+   history.recordSession(session);
+   std::stringstream file;
+   file << "time 4 2 A2\nitem 3 2 1.5 C3\nsession today 3 1 0 x\nsession 2026-12-23 0 1 0 x\n";
+   history.write(file);
+
+   PracticeHistory loaded;
+   loaded.read(file);
+   CHECK(loaded.mistakeRate("B3 @G") == 0.5f);
+   CHECK(loaded.averageSeconds("A2") == 4.f);
+   CHECK(loaded.mistakeRate("A2") == 0.f);
+   CHECK_FALSE(loaded.averageSeconds("C3").has_value());
+   CHECK(loaded.sessions() == std::vector{session});
+}
+
+TEST_CASE("a note is remembered for each place, starting from what is known of its pitch")
+{
+   const NoteOctave b3{Note::B, 1};
+   const std::vector<FretPlace> everywhere = placesOfNote(b3);
+   REQUIRE(everywhere.size() > 1);
+   CHECK(noteItem(b3, everywhere) == "B3");
+   CHECK(noteItem(b3, std::vector{FretPlace{.string = 3, .fret = 4}}) == "B3 @G");
+   CHECK(noteItem({Note::E, 2}, std::vector{FretPlace{.string = 5, .fret = 0}}) == "E4 @e");
+   CHECK(itemLabel("B3 @G") == "B3 on G");
+   CHECK(itemLabel("G major") == "G major");
+
+   CHECK(placesOfItem("B3") == everywhere);
+   CHECK(placesOfItem("B3 @G") == std::vector{FretPlace{.string = 3, .fret = 4}});
+   CHECK(placesOfItem("E4 @e") == std::vector{FretPlace{.string = 5, .fret = 0}});
+   CHECK(placesOfItem("G major").empty());
+
+   PracticeHistory history;
+   history.recordAnswer("B3", 6.f);
+   CHECK(history.averageSeconds("B3 @G") == 6.f);
+   history.recordAnswer("B3 @G", 1.f);
+   CHECK(history.averageSeconds("B3 @G") == 1.f);
+   CHECK(history.averageSeconds("B3 @B") == 6.f);
+   CHECK(history.averageSeconds("B3") == 6.f);
+}
+
+TEST_CASE("items that are often missed get more weight")
+{
+   PracticeHistory history;
+   const std::vector<std::string> items = {"clean", "other", "missed"};
+   for (const std::string& item : items)
+   {
+      history.recordAnswer(item, 2.f, item == "missed");
+   }
+   CHECK(history.weights(items) == std::vector{1.0, 1.0, 2.0});
+}
+
+TEST_CASE("a wrong note that is clearly played counts as a mistake")
+{
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   PracticeSession::TimePoint now{};
+   session.start(
+      NotePractice{{{.name = "", .notes = {{Note::E, 0}, {Note::G, 0}}, .string = 0}}}, now);
+   const std::vector<NoteOctave> wrong = {{Note::A, 0}};
+   const auto answer = [&] {
+      while (not session.handleDetection(session.target(), now)) {}
+   };
+
+   // Too early to count, then too short, then interrupted.
+   for (int i = 0; i < 5; ++i)
+   {
+      session.handleDetection(wrong, now + 100ms);
+   }
+   now += 1s;
+   session.handleDetection(wrong, now);
+   session.handleDetection(wrong, now);
+   session.handleDetection(session.target(), now);
+   session.handleDetection(wrong, now);
+   session.handleDetection(wrong, now);
+   const std::vector<NoteOctave> previous = session.target();
+   answer();
+   REQUIRE(session.answers().size() == 1);
+   CHECK_FALSE(session.answers().back().mistake);
+
+   // The answered note rings on: no mistake either.
+   for (int i = 0; i < 5; ++i)
+   {
+      now += 200ms;
+      session.handleDetection(previous, now);
+   }
+   answer();
+   CHECK_FALSE(session.answers().back().mistake);
+
+   now += 1s;
+   for (int i = 0; i < 3; ++i)
+   {
+      session.handleDetection(wrong, now);
+   }
+   answer();
+   CHECK(session.answers().back().mistake);
+   CHECK(history.mistakeRate(session.answers().back().item).value() > 0.f);
+   CHECK(summarise(session.answers()).mistakes == 1);
+
+   // The next target starts clean.
+   now += 1s;
+   answer();
+   CHECK_FALSE(session.answers().back().mistake);
+}
+
 TEST_CASE("smart practice asks for slow notes more often without repeating them")
 {
    const std::vector<NoteOctave> notes = {
@@ -105,7 +220,11 @@ TEST_CASE("answers are recorded unless they were cheated")
    REQUIRE(session.answers().size() == 1);
    CHECK(session.answers().front().seconds == doctest::Approx(3.0));
    CHECK(session.answers().front().places == std::vector{FretPlace{.string = 0, .fret = 0}});
-   CHECK(history.averageSeconds("E2").value() == doctest::Approx(3.0));
+   // The exercise allows one place for the note, which is part of its name.
+   CHECK(session.answers().front().item == "E2 @E");
+   CHECK(history.items().contains("E2 @E"));
+   CHECK(history.averageSeconds("E2 @E").value() == doctest::Approx(3.0));
+   CHECK_FALSE(session.answers().front().mistake);
 
    session.start(session.exercise(), start);
    CHECK(session.answers().empty());
@@ -114,9 +233,10 @@ TEST_CASE("answers are recorded unless they were cheated")
 TEST_CASE("the summary averages by item and by place")
 {
    const FretPlace shared{.string = 0, .fret = 1};
+   const FretPlace other{.string = 1, .fret = 8};
    const std::vector<Answer> answers = {
       {.item = "F2", .seconds = 1.f, .places = {shared}},
-      {.item = "F2", .seconds = 3.f, .places = {shared}},
+      {.item = "F2", .seconds = 3.f, .places = {shared, other}},
       {.item = "E#2", .seconds = 5.f, .places = {shared}},
    };
    const SessionSummary summary = summarise(answers);
@@ -125,7 +245,8 @@ TEST_CASE("the summary averages by item and by place")
    REQUIRE(summary.items.size() == 2);
    CHECK(summary.items.front().name == "E#2");
    CHECK(summary.items.back().seconds == doctest::Approx(2.0));
-   REQUIRE(summary.places.size() == 1);
+   CHECK(summary.items.back().places == std::vector{shared, other});
+   REQUIRE(summary.places.size() == 2);
    CHECK(summary.places.front().seconds == doctest::Approx(3.0));
    CHECK(summarise({}).answers == 0);
 }

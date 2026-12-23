@@ -11,11 +11,14 @@
 class StaffView
 {
 public:
-   // How to draw the current notes.
+   // How to draw the notes of a new target while they arrive. A single target
+   // uses the transform and the opacity; a queue of notes slides along the
+   // staff with the arrival, which runs from 0 to 1.
    struct Style
    {
       sf::Transform transform{};
       float opacity{1.f};
+      float arrival{1.f};
    };
 
    StaffView();
@@ -45,11 +48,22 @@ private:
       const PracticeSession& session,
       PracticeSession::TimePoint now);
    static void drawStaff(sf::RenderTarget& target, const Exercise& exercise);
+   // The notes after the current one, dimmed, and where each is to be played
+   // if the exercise has several strings or positions.
+   static void drawUpcoming(
+      sf::RenderTarget& target,
+      const PracticeSession& session,
+      float arrival);
    static void drawLedgerLines(
       sf::RenderTarget& target,
       std::span<const SpelledNote> notes,
       sf::Color color,
       const sf::RenderStates& states = {});
+   void drawCurrent(
+      sf::RenderTarget& target,
+      const PracticeSession& session,
+      const Style& style,
+      PracticeSession::TimePoint now) const;
    void drawGlow(
       sf::RenderTarget& target,
       const std::vector<NoteOctave>& notes,
