@@ -1,6 +1,16 @@
-cmake_minimum_required(VERSION 4.5)
+cmake_minimum_required(VERSION 3.28)
 
 project(Staff_Flashcard LANGUAGES CXX)
+
+# Single-configuration generators otherwise build without optimisation, which
+# is too slow for the real-time audio analysis.
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+include(CTest) # defines BUILD_TESTING (ON by default)
+option(STAFF_PROFILING "Instrument the application for gprof" OFF)
+option(STAFF_AUDIO_DEBUG "Log note detection to stderr" OFF)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -19,44 +29,50 @@ FetchContent_Declare(SFML
     SYSTEM)
 FetchContent_MakeAvailable(SFML)
 
-FetchContent_Declare(
-    fmt
-    GIT_REPOSITORY https://github.com/fmtlib/fmt.git
-    GIT_TAG 12.1.0
-    GIT_SHALLOW ON
-    EXCLUDE_FROM_ALL)
-FetchContent_MakeAvailable(fmt)
+add_library(flashcard_options INTERFACE)
+if(MSVC)
+    target_compile_options(flashcard_options INTERFACE /W4)
+else()
+    target_compile_options(flashcard_options INTERFACE
+        -Wall -Wextra -Wpedantic $<$<CONFIG:Release>:-O3> -march=x86-64 -mtune=generic)
+    if(STAFF_PROFILING)
+        target_compile_options(flashcard_options INTERFACE -pg)
+        target_link_options(flashcard_options INTERFACE -pg)
+    endif()
+    if(MINGW)
+        target_link_options(flashcard_options INTERFACE
+            -static -static-libgcc -static-libstdc++)
+    endif()
+endif()
+
+# Everything that needs neither a window nor an audio device. Keep SFML out of
+# this library so that it stays testable.
+add_library(flashcard_core STATIC
+    src/music/chords.cpp
+    src/music/types.cpp)
+target_include_directories(flashcard_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(flashcard_core PUBLIC flashcard_options)
+if(STAFF_AUDIO_DEBUG)
+    target_compile_definitions(flashcard_core PUBLIC STAFF_AUDIO_DEBUG)
+endif()
 
 add_executable(StaffFlashcard
     src/main.cpp
     src/audio/audioProcessor.cpp
     src/audio/audioSetup.cpp
     src/game/staff.cpp
-    src/music/chords.cpp
-    src/music/types.cpp
     src/ui/clickable.cpp
     src/ui/staffSetup.cpp)
-
-if(MSVC)
-    target_compile_options(StaffFlashcard PRIVATE /W4 /O2)
-else()
-    target_compile_options(StaffFlashcard PRIVATE -Wall -Wextra -Wpedantic -O3 -march=x86-64 -mtune=generic)
-    if(NOT WIN32)
-        target_compile_options(StaffFlashcard PRIVATE -pg)
-    endif()
-    if(MINGW)
-        target_link_options(StaffFlashcard PRIVATE -static -static-libgcc -static-libstdc++)
-    endif()
-endif()
-
-target_link_libraries(StaffFlashcard PRIVATE SFML::Graphics SFML::Window SFML::System SFML::Audio)
-target_link_libraries(StaffFlashcard PRIVATE fmt::fmt)
+target_link_libraries(StaffFlashcard PRIVATE
+    flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
 
 if(WIN32)
     set_target_properties(StaffFlashcard PROPERTIES WIN32_EXECUTABLE TRUE)
 endif()
 
-target_include_directories(StaffFlashcard PRIVATE ${CMAKE_SOURCE_DIR}/src)
-
 configure_file("${CMAKE_SOURCE_DIR}/resource/font.ttf" "${CMAKE_BINARY_DIR}/bin/font.ttf" COPYONLY)
 configure_file("${CMAKE_SOURCE_DIR}/resource/saved_device.dat" "${CMAKE_BINARY_DIR}/bin/saved_device.dat" COPYONLY)
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()

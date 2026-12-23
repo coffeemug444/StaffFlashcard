@@ -11,11 +11,9 @@
 #include <utility>
 #include <vector>
 
-// #define DEBUG
-
-#ifdef DEBUG
-#include <fmt/color.h>
-#include <fmt/core.h>
+#ifdef STAFF_AUDIO_DEBUG
+#include <format>
+#include <iostream>
 #endif
 
 namespace
@@ -385,15 +383,15 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
    const double signal_power = prepareSamples(chunk, m_samples);
    if (signal_power < SILENCE_POWER_THRESHOLD)
    {
-#ifdef DEBUG
-      fmt::println("Skipping sample batch, power {:.1f} is too low", signal_power);
+#ifdef STAFF_AUDIO_DEBUG
+      std::clog << std::format("Skipping sample batch, power {:.1f} is too low\n", signal_power);
 #endif
       m_pending_chord.clear();
       m_pending_chord_frames = 0;
       return true;
    }
 
-#ifdef DEBUG
+#ifdef STAFF_AUDIO_DEBUG
    sf::Clock clock{};
    const auto start = clock.getElapsedTime().asMicroseconds();
 #endif
@@ -406,16 +404,16 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
    {
       const std::vector<NoteOctave> detected = detectChordNotes(note_powers, target);
 
-#ifdef DEBUG
+#ifdef STAFF_AUDIO_DEBUG
       const auto elapsed = clock.getElapsedTime().asMicroseconds() - start;
-      fmt::println(
-         "{}us, chord target {} notes, detected {} notes",
+      std::clog << std::format(
+         "{}us, chord target {} notes, detected {} notes\n",
          elapsed,
          target.size(),
          detected.size());
       for (const NoteOctave& note : detected)
       {
-         fmt::println("  Detected: {}{}", format_as(note.note), note.octave);
+         std::clog << std::format("  Detected: {}{}\n", format_as(note.note), note.octave);
       }
 #endif
 
@@ -445,9 +443,9 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
    m_pending_chord_frames = 0;
    const auto scores = scoreNotes(note_powers);
 
-#ifdef DEBUG
+#ifdef STAFF_AUDIO_DEBUG
    const auto elapsed = clock.getElapsedTime().asMicroseconds() - start;
-   fmt::println("{}us", elapsed);
+   std::clog << std::format("{}us\n", elapsed);
 #endif
 
    const auto best_note = std::ranges::max_element(scores);
@@ -464,12 +462,11 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
 
    const NoteOctave detected_note = noteOctaveFromDetectorIndex(note_index);
 
-#ifdef DEBUG
+#ifdef STAFF_AUDIO_DEBUG
    const bool note_is_checkable = best_power > MIN_NOTE_POWER and ratio > MIN_NOTE_RATIO;
-   const fmt::color print_color = note_is_checkable ? fmt::color::green : fmt::color::red;
-   fmt::print(
-      fmt::fg(print_color),
-      "Best note: {}{}, power: {}, ratio: {:.2f}\n",
+   std::clog << std::format(
+      "{} note: {}{}, power: {}, ratio: {:.2f}\n",
+      note_is_checkable ? "Accepted" : "Rejected",
       format_as(detected_note.note),
       detected_note.octave,
       best_power,

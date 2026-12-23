@@ -1,0 +1,14 @@
+FetchContent_Declare(doctest
+    GIT_REPOSITORY https://github.com/doctest/doctest.git
+    GIT_TAG v2.5.3
+    GIT_SHALLOW ON
+    EXCLUDE_FROM_ALL
+    SYSTEM)
+FetchContent_MakeAvailable(doctest)
+
+add_executable(flashcard_tests
+    main.cpp
+    musicTests.cpp)
+target_link_libraries(flashcard_tests PRIVATE flashcard_core doctest::doctest)
+
+add_test(NAME flashcard_tests COMMAND flashcard_tests)
