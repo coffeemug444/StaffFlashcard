@@ -5,6 +5,7 @@
 
 #include <SFML/Graphics.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <string>
@@ -19,6 +20,7 @@ constexpr float OPEN_WIDTH = 44.f; // string names and open string markers
 constexpr float NUMBERS_HEIGHT = 18.f;
 constexpr float FRET_THICKNESS = 2.f;
 constexpr float NUT_THICKNESS = 5.f;
+constexpr float MAX_MARKER_RADIUS = 11.f;
 constexpr std::array INLAY_FRETS = {3, 5, 7, 9};
 constexpr int DOUBLE_INLAY_FRET = 12;
 
@@ -131,10 +133,11 @@ void drawFretboard(
          faded(theme.text_muted, opacity));
    }
 
+   const float marker_radius = std::min(string_gap * 0.46f, MAX_MARKER_RADIUS);
    for (const FretMarker& marker : markers)
    {
       fillCircle(
-         target, place_center(marker.place), string_gap * 0.46f, faded(marker.color, opacity));
+         target, place_center(marker.place), marker_radius, faded(marker.color, opacity));
    }
 }
 

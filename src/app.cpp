@@ -20,6 +20,8 @@ constexpr std::string_view SELECTION_FILE = "saved_selection.dat";
 constexpr unsigned FRAMERATE_LIMIT = 144;
 
 constexpr std::string_view SETTINGS_FILE = "settings.dat";
+constexpr std::string_view HISTORY_FILE = "practice_history.dat";
+constexpr std::size_t MIN_ANSWERS_FOR_SUMMARY = 5;
 constexpr sf::Vector2u MINIMUM_WINDOW_SIZE{480, 320};
 constexpr unsigned ANTI_ALIASING = 4;
 constexpr std::chrono::duration<float> TRANSITION_TIME{0.15f};
@@ -57,6 +59,14 @@ Settings loadSettings()
    return readSettings(file);
 }
 
+PracticeHistory loadHistory()
+{
+   std::ifstream file = openSavedFile(HISTORY_FILE);
+   PracticeHistory history;
+   history.read(file);
+   return history;
+}
+
 PracticeSelection loadSelection()
 {
    std::ifstream file = openSavedFile(SELECTION_FILE);
@@ -79,16 +89,25 @@ App::App()
         sf::State::Windowed,
         sf::ContextSettings{.antiAliasingLevel = ANTI_ALIASING}}
    , m_theme_button{"Theme", [this] { toggleTheme(); }, THEME_BUTTON_SIZE}
-   , m_session{std::random_device{}()}
+   , m_history{loadHistory()}
+   , m_session{std::random_device{}(), m_history}
    , m_audio_processor{m_channel}
    , m_audio_setup{[this](const std::string& device) { pickDevice(device); }}
    , m_staff_setup{
         loadSelection(),
+        m_settings.practice,
         {
            .start = [this](Exercise exercise) { startExercise(std::move(exercise)); },
            .back = [this] { showAudioSetup(); },
            .selection_changed = saveSelection,
+           .options_changed =
+              [this](const PracticeOptions& options) {
+                 m_settings.practice = options;
+                 saveSettings();
+              },
         }}
+   , m_summary_screen{
+        [this] { startExercise(m_session.exercise()); }, [this] { showPracticeSetup(); }}
 {
    theme::set(m_settings.theme);
    m_window.setFramerateLimit(FRAMERATE_LIMIT);
@@ -113,6 +132,7 @@ void App::run()
       }
       draw();
    }
+   saveHistory();
 }
 
 void App::pollEvents()
@@ -176,9 +196,17 @@ void App::handleKeyPressed(const sf::Event::KeyPressed& event)
       {
          m_staff_setup.activate();
       }
+      else if (m_stage == Stage::SUMMARY)
+      {
+         startExercise(m_session.exercise());
+      }
       break;
    case sf::Keyboard::Key::Backspace:
       if (m_stage == Stage::RUNNING)
+      {
+         finishExercise();
+      }
+      else if (m_stage == Stage::SUMMARY)
       {
          showPracticeSetup();
       }
@@ -258,7 +286,17 @@ void App::toggleTheme()
    m_settings.theme =
       m_settings.theme == ThemeName::NIGHT ? ThemeName::PAPER : ThemeName::NIGHT;
    theme::set(m_settings.theme);
+   saveSettings();
+}
+
+void App::saveSettings() const
+{
    saveFile(SETTINGS_FILE, [&](std::ostream& out) { writeSettings(out, m_settings); });
+}
+
+void App::saveHistory() const
+{
+   saveFile(HISTORY_FILE, [&](std::ostream& out) { m_history.write(out); });
 }
 
 bool App::selectSavedDevice()
@@ -296,7 +334,7 @@ void App::showPracticeSetup()
 
 void App::startExercise(Exercise exercise)
 {
-   m_session.start(std::move(exercise), Clock::now());
+   m_session.start(std::move(exercise), Clock::now(), m_settings.practice);
    publishTarget();
    if (not m_audio_processor.start(NoteDetector::SAMPLE_RATE))
    {
@@ -305,6 +343,23 @@ void App::startExercise(Exercise exercise)
       return;
    }
    switchStage(Stage::RUNNING);
+}
+
+void App::finishExercise()
+{
+   saveHistory();
+   if (m_session.answers().size() < MIN_ANSWERS_FOR_SUMMARY)
+   {
+      showPracticeSetup();
+      return;
+   }
+   m_audio_processor.stop();
+   beginTransition(); // before the summary changes
+   m_summary_screen.show(
+      "Session summary",
+      summarise(m_session.answers()),
+      std::holds_alternative<ChordPractice>(m_session.exercise()));
+   m_stage = Stage::SUMMARY;
 }
 
 void App::updateSession()
@@ -339,6 +394,7 @@ Interactive* App::currentScreen()
    case Stage::AUDIO_SETUP: return &m_audio_setup;
    case Stage::PRACTICE_SETUP: return &m_staff_setup;
    case Stage::RUNNING: return nullptr;
+   case Stage::SUMMARY: return &m_summary_screen;
    }
    std::unreachable();
 }

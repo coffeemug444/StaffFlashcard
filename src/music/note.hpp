@@ -3,6 +3,7 @@
 #include <array>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -56,6 +57,9 @@ inline constexpr std::array<Note, SEMITONES> ROOT_NOTES = {
 inline constexpr int MAX_STAFF_POSITION = 21;
 
 std::string_view noteName(Note note);
+// The name with the octave as musicians count it, from C to B: the open low E
+// string is E2.
+std::string pitchName(NoteOctave note);
 
 // Letters are indexed A..G as 0..6.
 int letterIndex(Note note);

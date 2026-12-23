@@ -54,8 +54,10 @@ endif()
 add_library(flashcard_core STATIC
     src/audio/detectionChannel.cpp
     src/audio/noteDetector.cpp
+    src/game/practiceHistory.cpp
     src/game/practiceSelection.cpp
     src/game/practiceSession.cpp
+    src/game/sessionSummary.cpp
     src/game/settings.cpp
     src/music/chords.cpp
     src/music/fretboard.cpp
@@ -79,6 +81,7 @@ add_executable(StaffFlashcard
     src/ui/shapes.cpp
     src/ui/staffSetup.cpp
     src/ui/staffView.cpp
+    src/ui/summaryScreen.cpp
     src/ui/theme.cpp)
 target_link_libraries(StaffFlashcard PRIVATE
     flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)

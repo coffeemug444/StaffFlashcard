@@ -1,6 +1,8 @@
 #pragma once
 
 #include "game/exercise.hpp"
+#include "game/practiceHistory.hpp"
+#include "game/sessionSummary.hpp"
 #include "music/fretboard.hpp"
 #include "music/note.hpp"
 #include "music/scales.hpp"
@@ -29,14 +31,16 @@ public:
       INCORRECT
    };
 
-   explicit PracticeSession(std::mt19937::result_type seed);
+   // The history must outlive the session.
+   PracticeSession(std::mt19937::result_type seed, PracticeHistory& history);
 
-   void start(Exercise exercise, TimePoint now);
+   void start(Exercise exercise, TimePoint now, PracticeOptions options = {});
 
    // Returns true if a new target was chosen. Detections that were made for
    // the previous target must then be discarded.
    bool handleDetection(std::span<const NoteOctave> detected, TimePoint now);
-   // Counts as playing the shown notes correctly.
+   // Counts as playing the shown notes correctly, but the answer is not
+   // recorded.
    bool cheat(TimePoint now);
 
    // The notes the player has to play; empty in freeplay.
@@ -54,6 +58,9 @@ public:
    // The time since the places were revealed.
    float revealSeconds(TimePoint now) const;
 
+   // What was answered since the start; also recorded in the history.
+   const std::vector<Answer>& answers() const { return m_answers; }
+
    Feedback feedback() const { return m_feedback; }
    // Fades from 1 to 0 after the last detection.
    float feedbackIntensity(TimePoint now) const;
@@ -63,6 +70,7 @@ public:
    const std::vector<SpelledNote>& ghostNotes() const { return m_ghost_notes; }
 
 private:
+   void recordAnswer(TimePoint now);
    void chooseTarget(TimePoint now);
    void chooseNote(const NotePractice& practice);
    void chooseChord(const ChordPractice& practice);
@@ -74,14 +82,22 @@ private:
    void setFeedback(Feedback feedback, TimePoint now);
    void setIncorrectFeedback(std::span<const NoteOctave> detected, TimePoint now);
    std::size_t randomIndex(std::size_t size);
+   // Prefers slow items if smart practice is on.
+   std::discrete_distribution<std::size_t> distributionOver(
+      std::span<const std::string> items) const;
 
    std::mt19937 m_random;
+   PracticeHistory& m_history;
+   PracticeOptions m_options;
 
    Exercise m_exercise;
    std::string m_title;
    std::string m_detail;
    std::vector<SpelledNote> m_notes;
    std::vector<FretPlace> m_places;
+   std::string m_item; // the target's name in the history
+   bool m_cheated{false};
+   std::vector<Answer> m_answers;
    TimePoint m_target_time;
 
    // Most recent first.

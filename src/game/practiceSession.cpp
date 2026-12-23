@@ -58,14 +58,17 @@ void remember(std::deque<T>& recent, const T& value)
 
 } // namespace
 
-PracticeSession::PracticeSession(std::mt19937::result_type seed)
+PracticeSession::PracticeSession(std::mt19937::result_type seed, PracticeHistory& history)
    : m_random{seed}
+   , m_history{history}
 {
 }
 
-void PracticeSession::start(Exercise exercise, TimePoint now)
+void PracticeSession::start(Exercise exercise, TimePoint now, PracticeOptions options)
 {
    m_exercise = std::move(exercise);
+   m_options = options;
+   m_answers.clear();
    m_notes.clear();
    m_places.clear();
    m_recent_notes.clear();
@@ -101,6 +104,7 @@ bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, Time
    {
       return false;
    }
+   recordAnswer(now);
    chooseTarget(now);
    return true;
 }
@@ -111,6 +115,7 @@ bool PracticeSession::cheat(TimePoint now)
    {
       return false;
    }
+   m_cheated = true;
    return handleDetection(target(), now);
 }
 
@@ -144,6 +149,17 @@ float PracticeSession::revealSeconds(TimePoint now) const
    return std::max(revealed.count(), 0.f);
 }
 
+void PracticeSession::recordAnswer(TimePoint now)
+{
+   if (m_cheated)
+   {
+      return;
+   }
+   const float seconds = std::chrono::duration<float>{now - m_target_time}.count();
+   m_history.recordAnswer(m_item, seconds);
+   m_answers.push_back({.item = m_item, .seconds = seconds, .places = m_places});
+}
+
 void PracticeSession::chooseTarget(TimePoint now)
 {
    if (const auto* notes = std::get_if<NotePractice>(&m_exercise))
@@ -160,6 +176,7 @@ void PracticeSession::chooseTarget(TimePoint now)
       m_detail = "Freeplay";
    }
 
+   m_cheated = false;
    m_target_time = now;
    m_accept_guesses_from = now + NEW_TARGET_TIMEOUT;
    m_correct_guesses = 0;
@@ -170,10 +187,19 @@ void PracticeSession::chooseTarget(TimePoint now)
 
 void PracticeSession::chooseNote(const NotePractice& practice)
 {
+   std::vector<std::discrete_distribution<std::size_t>> distributions;
+   for (const NoteSet& set : practice.sets)
+   {
+      std::vector<std::string> items;
+      std::ranges::transform(set.notes, std::back_inserter(items), pitchName);
+      distributions.push_back(distributionOver(items));
+   }
+
    for (int attempt = 1;; ++attempt)
    {
-      const NoteSet& set = practice.sets.at(randomIndex(practice.sets.size()));
-      const NoteOctave note = set.notes.at(randomIndex(set.notes.size()));
+      const std::size_t set_index = randomIndex(practice.sets.size());
+      const NoteSet& set = practice.sets.at(set_index);
+      const NoteOctave note = set.notes.at(distributions.at(set_index)(m_random));
       if (attempt < MAX_CHOICE_ATTEMPTS and not isGoodNextNote(note, set))
       {
          continue;
@@ -182,6 +208,7 @@ void PracticeSession::chooseNote(const NotePractice& practice)
       m_detail.clear();
       m_notes = {withOwnAccidental(note)};
       m_places = placesInSet(note, set);
+      m_item = pitchName(note);
       remember(m_recent_notes, note);
       return;
    }
@@ -189,9 +216,13 @@ void PracticeSession::chooseNote(const NotePractice& practice)
 
 void PracticeSession::chooseChord(const ChordPractice& practice)
 {
+   std::vector<std::string> items;
+   std::ranges::transform(practice.sets, std::back_inserter(items), &ChordSet::name);
+   std::discrete_distribution<std::size_t> distribution = distributionOver(items);
+
    for (int attempt = 1;; ++attempt)
    {
-      const ChordSet& set = practice.sets.at(randomIndex(practice.sets.size()));
+      const ChordSet& set = practice.sets.at(distribution(m_random));
       const Chord& chord = set.chords.at(randomIndex(set.chords.size()));
       if (attempt < MAX_CHOICE_ATTEMPTS and std::ranges::contains(m_recent_chords, chord))
       {
@@ -202,6 +233,7 @@ void PracticeSession::chooseChord(const ChordPractice& practice)
       m_notes.clear();
       std::ranges::transform(chord, std::back_inserter(m_notes), withOwnAccidental);
       m_places = fingeringOf(chord, set);
+      m_item = set.name;
       remember(m_recent_chords, chord);
       return;
    }
@@ -275,4 +307,13 @@ std::size_t PracticeSession::randomIndex(std::size_t size)
 {
    bs_assert(size > 0, "Nothing to choose from");
    return std::uniform_int_distribution<std::size_t>{0, size - 1}(m_random);
+}
+
+std::discrete_distribution<std::size_t> PracticeSession::distributionOver(
+   std::span<const std::string> items) const
+{
+   bs_assert(not items.empty(), "Nothing to choose from");
+   const std::vector<double> weights =
+      m_options.smart ? m_history.weights(items) : std::vector<double>(items.size(), 1.0);
+   return {weights.begin(), weights.end()};
 }

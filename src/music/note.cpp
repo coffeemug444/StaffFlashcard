@@ -33,6 +33,13 @@ std::string_view noteName(Note note)
    return NOTE_NAMES.at(static_cast<std::size_t>(note));
 }
 
+std::string pitchName(NoteOctave note)
+{
+   const int letter = letterIndex(note.note);
+   const bool above_c = letter == letterIndex(Note::C) or letter == letterIndex(Note::D);
+   return std::string{noteName(note.note)} + std::to_string(note.octave + (above_c ? 3 : 2));
+}
+
 int letterIndex(Note note)
 {
    return static_cast<int>(note) / 3;

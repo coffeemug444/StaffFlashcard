@@ -49,6 +49,9 @@ struct Theme
    sf::Color string;
    sf::Color inlay;
    sf::Color marker;
+   // The heatmap runs from fast, close to the board, to slow, which stands out.
+   sf::Color heat_fast;
+   sf::Color heat_slow;
 
    ButtonColors disabled;
    ButtonPalette standard;

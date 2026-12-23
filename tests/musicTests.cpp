@@ -227,3 +227,13 @@ TEST_CASE("fingerings and note places produce the right pitch")
    CHECK(placesOfNote({Note::E, 0}) == std::vector{FretPlace{.string = 0, .fret = 0}});
    CHECK(placesOfNote({Note::E, 2}).size() == 3);
 }
+
+TEST_CASE("pitch names count octaves from C")
+{
+   CHECK(pitchName({Note::E, 0}) == "E2");
+   CHECK(pitchName({Note::B, 0}) == "B2");
+   CHECK(pitchName({Note::C, 0}) == "C3");
+   CHECK(pitchName({Note::Ds, 0}) == "D#3");
+   CHECK(pitchName({Note::Eb, 1}) == "Eb3");
+   CHECK(pitchName({Note::E, 2}) == "E4");
+}

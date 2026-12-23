@@ -1,5 +1,7 @@
 #pragma once
 
+#include "game/exercise.hpp"
+
 #include <cstdint>
 #include <iosfwd>
 
@@ -13,6 +15,7 @@ enum class ThemeName : std::uint8_t
 struct Settings
 {
    ThemeName theme{ThemeName::NIGHT};
+   PracticeOptions practice;
 
    bool operator==(const Settings&) const = default;
 };

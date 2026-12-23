@@ -39,7 +39,9 @@ constexpr float CHORD_POSITION_LABEL_TOP = 334.f;
 constexpr float CHORD_POSITION_TOP = 362.f;
 constexpr sf::Vector2f TOP_THREE_POSITION{CONTENT_LEFT, 424.f};
 
-constexpr float HINT_TOP = 500.f;
+constexpr float OPTIONS_TOP = 464.f;
+
+constexpr float HINT_TOP = 508.f;
 constexpr float FOOTER_TOP = 564.f;
 constexpr float BACK_BUTTON_WIDTH = 120.f;
 constexpr float START_BUTTON_WIDTH = 200.f;
@@ -174,9 +176,13 @@ std::string statusText(const PracticeSelection& selection)
 
 } // namespace
 
-StaffSetup::StaffSetup(const PracticeSelection& selection, Callbacks callbacks)
+StaffSetup::StaffSetup(
+   const PracticeSelection& selection,
+   const PracticeOptions& options,
+   Callbacks callbacks)
    : m_callbacks{std::move(callbacks)}
    , m_selection{selection}
+   , m_options{options}
    , m_mode_tabs{labelsOf(MODES, &ModeSpec::label), TAB_LAYOUT, ButtonGroup::Choice::SINGLE}
    , m_roots{labelsOf(ROOT_NOTES, noteName), ROOT_LAYOUT, ButtonGroup::Choice::SINGLE}
    , m_scales{labelsOf(SCALES, &ScaleSpec::label), SCALE_LAYOUT, ButtonGroup::Choice::SINGLE}
@@ -191,6 +197,7 @@ StaffSetup::StaffSetup(const PracticeSelection& selection, Callbacks callbacks)
    , m_sharps{"Sharps"}
    , m_flats{"Flats"}
    , m_top_three_strings{"Top 3 strings only"}
+   , m_smart{"Smart practice: slower ones come up more often"}
    , m_back_button{
         "Back", [this] { m_callbacks.back(); }, {BACK_BUTTON_WIDTH, ui::BUTTON_HEIGHT}}
    , m_start_button{
@@ -220,6 +227,8 @@ StaffSetup::StaffSetup(const PracticeSelection& selection, Callbacks callbacks)
    m_sharps.setPosition({SHARPS_X, CHECKBOX_TOP});
    m_flats.setPosition({FLATS_X, CHECKBOX_TOP});
    m_top_three_strings.setPosition(TOP_THREE_POSITION);
+   m_smart.setPosition({CONTENT_LEFT, OPTIONS_TOP});
+   m_smart.setChecked(options.smart);
    m_back_button.setPosition({PANEL_LEFT, FOOTER_TOP});
    m_start_button.setPosition({
       PANEL_LEFT + PANEL_WIDTH - START_BUTTON_WIDTH,
@@ -229,22 +238,23 @@ StaffSetup::StaffSetup(const PracticeSelection& selection, Callbacks callbacks)
    const auto page = [this](PracticeMode mode) -> Page& {
       return m_pages.at(static_cast<std::size_t>(mode));
    };
-   const Page key_page{
+   Page key_page{
       .widgets = {&m_roots, &m_scales},
       .labels = {&m_root_label, &m_scale_label},
    };
-   page(PracticeMode::SCALES) = key_page;
    page(PracticeMode::FREEPLAY) = key_page;
+   key_page.widgets.push_back(&m_smart);
+   page(PracticeMode::SCALES) = key_page;
    page(PracticeMode::POSITIONS) = {
-      .widgets = {&m_positions, &m_sharps, &m_flats},
+      .widgets = {&m_positions, &m_sharps, &m_flats, &m_smart},
       .labels = {&m_position_label, &m_accidentals_label},
    };
    page(PracticeMode::STRINGS) = {
-      .widgets = {&m_strings, &m_sharps, &m_flats},
+      .widgets = {&m_strings, &m_sharps, &m_flats, &m_smart},
       .labels = {&m_string_label, &m_accidentals_label},
    };
    page(PracticeMode::CHORDS) = {
-      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings},
+      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings, &m_smart},
       .labels = {&m_chord_quality_label, &m_chord_position_label},
    };
 
@@ -340,6 +350,12 @@ void StaffSetup::mouseUp(sf::Vector2f pos)
       m_selection = selection;
       updateWidgets();
       m_callbacks.selection_changed(m_selection);
+   }
+   const PracticeOptions options{.smart = m_smart.checked()};
+   if (options != m_options)
+   {
+      m_options = options;
+      m_callbacks.options_changed(m_options);
    }
 }
 

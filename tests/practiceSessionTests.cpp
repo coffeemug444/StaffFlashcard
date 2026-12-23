@@ -33,7 +33,8 @@ Exercise freeplay(Note root)
 
 TEST_CASE("a new note needs three consecutive correct guesses after the timeout")
 {
-   PracticeSession session{1};
+   PracticeHistory history;
+   PracticeSession session{1, history};
    session.start(positionPractice(1), START);
    const std::vector<NoteOctave> target = session.target();
    REQUIRE(target.size() == 1);
@@ -62,7 +63,8 @@ TEST_CASE("a new note needs three consecutive correct guesses after the timeout"
 
 TEST_CASE("restarting forgets the previous streak")
 {
-   PracticeSession session{1};
+   PracticeHistory history;
+   PracticeSession session{1, history};
    session.start(positionPractice(1), START);
    session.cheat(AFTER_TIMEOUT);
    session.cheat(AFTER_TIMEOUT);
@@ -74,10 +76,11 @@ TEST_CASE("restarting forgets the previous streak")
 
 TEST_CASE("consecutive notes differ in pitch class and fret")
 {
-   PracticeSession session{7};
+   PracticeHistory history;
+   PracticeSession session{7, history};
    session.start(positionPractice(3), START);
    auto now = START;
-   std::vector<NoteOctave> history = {session.target().front()};
+   std::vector<NoteOctave> asked = {session.target().front()};
    for (int i = 0; i < 500; ++i)
    {
       now += 500ms;
@@ -85,13 +88,13 @@ TEST_CASE("consecutive notes differ in pitch class and fret")
       session.cheat(now);
       REQUIRE(session.cheat(now));
       const NoteOctave note = session.target().front();
-      REQUIRE(toneIndex(note.note) != toneIndex(history.back().note));
-      REQUIRE(fretOfNote(note, 3) != fretOfNote(history.back(), 3));
-      for (std::size_t back = 1; back <= 3 and back <= history.size(); ++back)
+      REQUIRE(toneIndex(note.note) != toneIndex(asked.back().note));
+      REQUIRE(fretOfNote(note, 3) != fretOfNote(asked.back(), 3));
+      for (std::size_t back = 1; back <= 3 and back <= asked.size(); ++back)
       {
-         REQUIRE(note != history.at(history.size() - back));
+         REQUIRE(note != asked.at(asked.size() - back));
       }
-      history.push_back(note);
+      asked.push_back(note);
    }
 }
 
@@ -100,7 +103,8 @@ TEST_CASE("the first note can be an A")
    std::set<Note> first_notes;
    for (unsigned seed = 0; seed < 300; ++seed)
    {
-      PracticeSession session{seed};
+      PracticeHistory history;
+      PracticeSession session{seed, history};
       session.start(positionPractice(1), START);
       first_notes.insert(session.target().front().note);
    }
@@ -109,7 +113,8 @@ TEST_CASE("the first note can be an A")
 
 TEST_CASE("a selection with a single target does not hang")
 {
-   PracticeSession session{1};
+   PracticeHistory history;
+   PracticeSession session{1, history};
    const Chord chord = {{Note::C, 1}, {Note::E, 2}, {Note::G, 2}};
    for (const Exercise& exercise :
         {Exercise{NotePractice{{{.name = "", .notes = {{Note::A, 0}}, .position = 1}}}},
@@ -125,7 +130,8 @@ TEST_CASE("a selection with a single target does not hang")
 TEST_CASE("partly correct chords highlight the matching notes only")
 {
    const Chord chord = {{Note::C, 1}, {Note::E, 2}, {Note::G, 2}};
-   PracticeSession session{1};
+   PracticeHistory history;
+   PracticeSession session{1, history};
    session.start(ChordPractice{{{.name = "", .detail = "", .strings = {3, 4, 5}, .chords = {chord}}}}, START);
    const std::array<NoteOctave, 2> heard = {{{Note::E, 2}, {Note::Gs, 2}}};
    session.handleDetection(heard, AFTER_TIMEOUT);
@@ -135,7 +141,8 @@ TEST_CASE("partly correct chords highlight the matching notes only")
 
 TEST_CASE("freeplay shows the spelled note and ignores notes off the staff")
 {
-   PracticeSession session{1};
+   PracticeHistory history;
+   PracticeSession session{1, history};
    session.start(freeplay(Note::F), START);
    CHECK(session.target().empty());
    CHECK(session.notes().empty());
@@ -162,7 +169,8 @@ TEST_CASE("freeplay shows the spelled note and ignores notes off the staff")
 
 TEST_CASE("feedback holds and then fades")
 {
-   PracticeSession session{1};
+   PracticeHistory history;
+   PracticeSession session{1, history};
    session.start(positionPractice(1), START);
    CHECK(session.feedbackIntensity(START) == 0.f);
    session.cheat(START);
@@ -203,7 +211,8 @@ TEST_CASE("the detection channel always has the latest input level")
 
 TEST_CASE("the places to play are revealed after five seconds")
 {
-   PracticeSession session{1};
+   PracticeHistory history;
+   PracticeSession session{1, history};
    session.start(
       NotePractice{{{.name = "", .notes = {{Note::E, 2}}, .string = 4}}}, START);
    CHECK(session.places() == std::vector{FretPlace{.string = 4, .fret = 5}});

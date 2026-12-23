@@ -22,9 +22,13 @@ public:
       std::function<void(Exercise)> start;
       std::function<void()> back;
       std::function<void(const PracticeSelection&)> selection_changed;
+      std::function<void(const PracticeOptions&)> options_changed;
    };
 
-   StaffSetup(const PracticeSelection& selection, Callbacks callbacks);
+   StaffSetup(
+      const PracticeSelection& selection,
+      const PracticeOptions& options,
+      Callbacks callbacks);
    // m_pages points to other members.
    StaffSetup(const StaffSetup&) = delete;
    StaffSetup& operator=(const StaffSetup&) = delete;
@@ -56,6 +60,7 @@ private:
 
    Callbacks m_callbacks;
    PracticeSelection m_selection;
+   PracticeOptions m_options;
 
    ButtonGroup m_mode_tabs;
    ButtonGroup m_roots;
@@ -67,6 +72,7 @@ private:
    Checkbox m_sharps;
    Checkbox m_flats;
    Checkbox m_top_three_strings;
+   Checkbox m_smart;
    Button m_back_button;
    Button m_start_button;
 

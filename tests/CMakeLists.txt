@@ -10,6 +10,7 @@ add_executable(flashcard_tests
     main.cpp
     musicTests.cpp
     noteDetectorTests.cpp
+    practiceHistoryTests.cpp
     practiceSelectionTests.cpp
     practiceSessionTests.cpp
     recordingTests.cpp

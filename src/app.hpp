@@ -2,11 +2,13 @@
 
 #include "audio/audioProcessor.hpp"
 #include "audio/detectionChannel.hpp"
+#include "game/practiceHistory.hpp"
 #include "game/practiceSession.hpp"
 #include "game/settings.hpp"
 #include "ui/audioSetup.hpp"
 #include "ui/staffSetup.hpp"
 #include "ui/staffView.hpp"
+#include "ui/summaryScreen.hpp"
 #include "ui/widgets.hpp"
 
 #include <SFML/Graphics.hpp>
@@ -32,7 +34,8 @@ private:
    {
       AUDIO_SETUP,
       PRACTICE_SETUP,
-      RUNNING
+      RUNNING,
+      SUMMARY
    };
 
    void pollEvents();
@@ -48,6 +51,10 @@ private:
    void showAudioSetup();
    void showPracticeSetup();
    void startExercise(Exercise exercise);
+   // Shows the summary, or the practice setup after a very short session.
+   void finishExercise();
+   void saveSettings() const;
+   void saveHistory() const;
 
    void updateSession();
    void cheat();
@@ -71,11 +78,13 @@ private:
    std::optional<Clock::time_point> m_transition_start;
    Stage m_stage{Stage::AUDIO_SETUP};
 
-   PracticeSession m_session;
+   PracticeHistory m_history;
+   PracticeSession m_session; // uses m_history
    DetectionChannel m_channel;
    AudioProcessor m_audio_processor; // uses m_channel
 
    AudioSetup m_audio_setup;
    StaffSetup m_staff_setup;
    StaffView m_staff_view;
+   SummaryScreen m_summary_screen;
 };

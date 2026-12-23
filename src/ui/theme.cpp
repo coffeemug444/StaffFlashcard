@@ -28,6 +28,8 @@ constexpr Theme NIGHT{
    .string = {152, 154, 184},
    .inlay = {78, 68, 88},
    .marker = {255, 215, 90},
+   .heat_fast = {92, 58, 52},
+   .heat_slow = {255, 160, 110},
    .disabled = {{24, 25, 44}, {38, 41, 66}, {88, 94, 126}},
    .standard = {
       .normal = {{36, 39, 66}, {62, 68, 112}, NIGHT_TEXT},
@@ -68,6 +70,8 @@ constexpr Theme PAPER{
    .string = {104, 82, 60},
    .inlay = {236, 217, 184},
    .marker = {128, 44, 24},
+   .heat_fast = {246, 222, 200},
+   .heat_slow = {128, 28, 12},
    .disabled = {{241, 233, 216}, {228, 217, 194}, {168, 153, 130}},
    .standard = {
       .normal = {{235, 223, 199}, {207, 188, 156}, PAPER_INK},

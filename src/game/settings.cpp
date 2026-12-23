@@ -1,9 +1,29 @@
 #include "settings.hpp"
 
+#include <array>
 #include <istream>
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <string_view>
+
+namespace
+{
+
+struct Flag
+{
+   std::string_view key;
+   bool* value;
+};
+
+std::array<Flag, 1> flagsOf(Settings& settings)
+{
+   return {{
+      {.key = "smart_practice", .value = &settings.practice.smart},
+   }};
+}
+
+} // namespace
 
 Settings readSettings(std::istream& in)
 {
@@ -19,6 +39,13 @@ Settings readSettings(std::istream& in)
       {
          settings.theme = value == "paper" ? ThemeName::PAPER : ThemeName::NIGHT;
       }
+      for (const Flag& flag : flagsOf(settings))
+      {
+         if (key == flag.key and (value == "0" or value == "1"))
+         {
+            *flag.value = value == "1";
+         }
+      }
    }
    return settings;
 }
@@ -26,4 +53,9 @@ Settings readSettings(std::istream& in)
 void writeSettings(std::ostream& out, const Settings& settings)
 {
    out << "theme " << (settings.theme == ThemeName::PAPER ? "paper" : "night") << '\n';
+   Settings copy = settings;
+   for (const Flag& flag : flagsOf(copy))
+   {
+      out << flag.key << ' ' << (*flag.value ? 1 : 0) << '\n';
+   }
 }
