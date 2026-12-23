@@ -2,8 +2,11 @@
 
 #include "platform/appPaths.hpp"
 #include "game/progress.hpp"
+#include "music/glyphs.hpp"
 #include "music/musicXml.hpp"
 #include "ui/canvas.hpp"
+#include "ui/font.hpp"
+#include "ui/shapes.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
@@ -42,6 +45,12 @@ constexpr std::chrono::duration<float> TRANSITION_TIME{0.15f};
 constexpr std::chrono::seconds HISTORY_SAVE_INTERVAL{30};
 constexpr const char* WINDOW_TITLE = "Staff flashcard";
 constexpr int MAX_WINDOW_COORDINATE = 16384;
+constexpr unsigned ICON_SIZE = 128;
+constexpr float ICON_CORNER_RADIUS = 26.f;
+// How much of the icon's height the clef takes up.
+constexpr float ICON_CLEF_HEIGHT = 0.86f;
+constexpr sf::Color ICON_BACKGROUND{30, 24, 20};
+constexpr sf::Color ICON_CLEF{226, 212, 190};
 
 constexpr float SCROLL_ROWS_PER_NOTCH = 1.f;
 
@@ -101,6 +110,58 @@ std::string unitOf(const Exercise& exercise)
 sf::ContextSettings contextSettings()
 {
    return sf::ContextSettings{.antiAliasingLevel = ANTI_ALIASING};
+}
+
+// Where the drawn pixels of an image are.
+sf::FloatRect inkBounds(const sf::Image& image)
+{
+   const sf::Vector2u size = image.getSize();
+   sf::Vector2u low = size;
+   sf::Vector2u high{0, 0};
+   for (unsigned y = 0; y < size.y; ++y)
+   {
+      for (unsigned x = 0; x < size.x; ++x)
+      {
+         if (image.getPixel({x, y}).a > 0)
+         {
+            low = {std::min(low.x, x), std::min(low.y, y)};
+            high = {std::max(high.x, x + 1), std::max(high.y, y + 1)};
+         }
+      }
+   }
+   return {sf::Vector2f{low}, sf::Vector2f{high} - sf::Vector2f{low}};
+}
+
+// A treble clef on a rounded tile, in the colours of the dark theme whichever
+// theme is chosen, so that it is the same icon every time.
+sf::Image windowIcon()
+{
+   const float size = static_cast<float>(ICON_SIZE);
+   const sf::Vector2f middle{size / 2.f, size / 2.f};
+   sf::RenderTexture canvas{{ICON_SIZE, ICON_SIZE}, contextSettings()};
+
+   sf::Text clef{ui::font(), sf::String{glyphs::CLEF}, ICON_SIZE};
+   clef.setFillColor(ICON_CLEF);
+   const sf::FloatRect bounds = clef.getLocalBounds();
+   const float scale = size * ICON_CLEF_HEIGHT / bounds.size.y;
+   clef.setOrigin(bounds.getCenter());
+   clef.setScale({scale, scale});
+   clef.setPosition(middle);
+
+   // The bounds of the text are not those of what is drawn, so the clef is
+   // drawn once to see where it ends up, and then moved to the middle.
+   canvas.clear(sf::Color::Transparent);
+   canvas.draw(clef);
+   canvas.display();
+   clef.move(middle - inkBounds(canvas.getTexture().copyToImage()).getCenter());
+
+   canvas.clear(sf::Color::Transparent);
+   ui::drawRoundedRect(
+      canvas, {{0.f, 0.f}, {size, size}}, ICON_BACKGROUND, ICON_BACKGROUND,
+      ICON_CORNER_RADIUS);
+   canvas.draw(clef);
+   canvas.display();
+   return canvas.getTexture().copyToImage();
 }
 
 // The size of the window, or of the screen if it is fullscreen.
@@ -353,6 +414,8 @@ void App::setUpWindow()
 {
    m_window.setFramerateLimit(FRAMERATE_LIMIT);
    m_window.setMinimumSize(MINIMUM_WINDOW_SIZE);
+   static const sf::Image icon = windowIcon();
+   m_window.setIcon(icon);
    if (not m_settings.fullscreen and m_settings.window.has_value()
        and std::abs(m_settings.window->x) < MAX_WINDOW_COORDINATE
        and std::abs(m_settings.window->y) < MAX_WINDOW_COORDINATE)
