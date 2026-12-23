@@ -126,16 +126,16 @@ TEST_CASE("a chord is reported only once it is stable")
    CHECK(detector.analyse(window, chord).empty());
 }
 
-TEST_CASE("intervals are recognised in every position")
+TEST_CASE("intervals are recognised on every string")
 {
-   constexpr std::array<int, 9> POSITIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+   constexpr std::array<int, 5> ROOT_STRINGS = {0, 1, 2, 3, 4};
    int total = 0;
    int missed = 0;
    for (const Note root : ROOT_NOTES)
    {
       for (const Interval& interval : INTERVALS)
       {
-         for (const ChordSet& set : generateIntervalSets(root, interval, POSITIONS))
+         for (const ChordSet& set : generateIntervalSets(root, interval, ROOT_STRINGS))
          {
             for (const Chord& chord : set.chords)
             {
@@ -149,20 +149,20 @@ TEST_CASE("intervals are recognised in every position")
          }
       }
    }
-   CHECK(total > 500);
+   CHECK(total > 300);
    CHECK(missed == 0);
 }
 
 TEST_CASE("one note of an interval is not taken for both")
 {
-   constexpr std::array<int, 9> POSITIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9};
+   constexpr std::array<int, 5> ROOT_STRINGS = {0, 1, 2, 3, 4};
    int total = 0;
    int fooled = 0;
    for (const Note root : ROOT_NOTES)
    {
       for (const Interval& interval : INTERVALS)
       {
-         for (const ChordSet& set : generateIntervalSets(root, interval, POSITIONS))
+         for (const ChordSet& set : generateIntervalSets(root, interval, ROOT_STRINGS))
          {
             for (const Chord& chord : set.chords)
             {
@@ -181,6 +181,6 @@ TEST_CASE("one note of an interval is not taken for both")
          }
       }
    }
-   CHECK(total > 1000);
+   CHECK(total > 600);
    CHECK(fooled == 0);
 }

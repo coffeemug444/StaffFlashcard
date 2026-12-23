@@ -135,9 +135,41 @@ ChordPractice buildChordPractice(const PracticeSelection& selection)
    return practice;
 }
 
+// The roots to ask intervals from: every natural note, and the others spelled
+// with the accidentals that were chosen.
+std::vector<Note> intervalRoots(const PracticeSelection& selection)
+{
+   std::vector<Note> roots;
+   for (int tone = 0; tone < SEMITONES; ++tone)
+   {
+      const std::vector<Note> spellings = spellingsOfTone(tone);
+      const bool has_natural = std::ranges::contains(spellings, NoteModifier::NATURAL, getModifier);
+      for (const Note note : spellings)
+      {
+         const NoteModifier modifier = getModifier(note);
+         if (has_natural ? modifier == NoteModifier::NATURAL
+                         : (modifier == NoteModifier::SHARP and selection.sharps)
+                              or (modifier == NoteModifier::FLAT and selection.flats))
+         {
+            roots.push_back(note);
+         }
+      }
+   }
+   return roots;
+}
+
+// The notes of the chosen strings, each with the chosen intervals above it on
+// the next string. The high e string has none above it and is left out.
 ChordPractice buildIntervalPractice(const PracticeSelection& selection)
 {
-   const std::vector<int> positions = selectedPositions(selection.interval_positions);
+   std::vector<int> strings;
+   for (int string = 0; string < ROOT_STRING_COUNT; ++string)
+   {
+      if (selection.strings.at(string))
+      {
+         strings.push_back(string);
+      }
+   }
    ChordPractice practice{.sets = {}, .unit = "interval"};
    for (std::size_t i = 0; i < selection.intervals.size(); ++i)
    {
@@ -145,9 +177,19 @@ ChordPractice buildIntervalPractice(const PracticeSelection& selection)
       {
          continue;
       }
-      for (const Note root : ROOT_NOTES)
+      for (const Note root : intervalRoots(selection))
       {
-         practice.sets.append_range(generateIntervalSets(root, INTERVALS.at(i), positions));
+         for (ChordSet& set : generateIntervalSets(root, INTERVALS.at(i), strings))
+         {
+            // A root that had to be respelled may be there already.
+            const bool known = std::ranges::any_of(practice.sets, [&](const ChordSet& other) {
+               return other.name == set.name and other.strings == set.strings;
+            });
+            if (not known)
+            {
+               practice.sets.push_back(std::move(set));
+            }
+         }
       }
    }
    return practice;
@@ -176,6 +218,13 @@ std::string joinSelected(std::span<const bool> flags, auto label)
 }
 
 // The file has one "key value..." entry per line; lists hold selected indices.
+
+// The mode a saved value stands for now.
+PracticeMode offeredMode(std::size_t value)
+{
+   const auto mode = static_cast<PracticeMode>(value);
+   return mode == PracticeMode::INTERVALS ? PracticeMode::STRINGS : mode;
+}
 
 void readFlags(std::istream& line, std::span<bool> flags)
 {
@@ -237,7 +286,7 @@ std::span<const PracticeMode> modesIn(PracticeSection section)
 {
    static constexpr std::array DRILLS = {
       PracticeMode::SCALES, PracticeMode::POSITIONS, PracticeMode::STRINGS,
-      PracticeMode::CHORDS, PracticeMode::INTERVALS};
+      PracticeMode::CHORDS};
    static constexpr std::array PLAY = {PracticeMode::PIECE, PracticeMode::FREEPLAY};
    if (section == PracticeSection::DRILL)
    {
@@ -260,13 +309,51 @@ bool isQualityAvailable(const PracticeSelection& selection, std::size_t quality)
       or std::cmp_less_equal(chordToneCount(qualities[quality]), TOP_STRING_COUNT);
 }
 
-void removeUnavailableQualities(PracticeSelection& selection)
+bool hasIntervals(const PracticeSelection& selection)
+{
+   return std::ranges::contains(selection.intervals, true);
+}
+
+bool isIntervalAvailable(const PracticeSelection& selection, std::size_t interval)
+{
+   if (INTERVALS.at(interval).degree.semitones != 1)
+   {
+      return true;
+   }
+   PracticeSelection alone = selection;
+   alone.intervals = {};
+   alone.intervals.at(interval) = true;
+   return not buildIntervalPractice(alone).sets.empty();
+}
+
+bool isStringAvailable(const PracticeSelection& selection, std::size_t string)
+{
+   bs_assert(string < selection.strings.size(), "String out of range");
+   return std::cmp_less(string, ROOT_STRING_COUNT) or not hasIntervals(selection);
+}
+
+void removeUnavailableChoices(PracticeSelection& selection)
 {
    for (std::size_t i = 0; i < selection.chord_qualities.size(); ++i)
    {
       if (not isQualityAvailable(selection, i))
       {
          selection.chord_qualities.at(i) = false;
+      }
+   }
+   // The intervals first: whether a string is available depends on them.
+   for (std::size_t i = 0; i < selection.intervals.size(); ++i)
+   {
+      if (not isIntervalAvailable(selection, i))
+      {
+         selection.intervals.at(i) = false;
+      }
+   }
+   for (std::size_t i = 0; i < selection.strings.size(); ++i)
+   {
+      if (not isStringAvailable(selection, i))
+      {
+         selection.strings.at(i) = false;
       }
    }
 }
@@ -281,13 +368,24 @@ int selectionCount(const PracticeSelection& selection)
    case PracticeMode::POSITIONS:
       return countSelected(selection.positions);
    case PracticeMode::STRINGS:
-      return countSelected(selection.strings);
+   case PracticeMode::INTERVALS:
+   {
+      if (not hasIntervals(selection))
+      {
+         return countSelected(selection.strings);
+      }
+      // Only the strings that have an interval to play count: the high e
+      // string never does, and a minor 2nd fits in few places.
+      std::array<bool, STRING_COUNT> used{};
+      for (const ChordSet& set : buildIntervalPractice(selection).sets)
+      {
+         used.at(set.strings.front()) = true;
+      }
+      return countSelected(used);
+   }
    case PracticeMode::CHORDS:
       return countSelected(selection.chord_qualities)
          * countSelected(selection.chord_positions);
-   case PracticeMode::INTERVALS:
-      return countSelected(selection.intervals)
-         * countSelected(selection.interval_positions);
    case PracticeMode::PIECE:
       return selection.piece.empty() ? 0 : 1;
    }
@@ -304,14 +402,17 @@ std::optional<Exercise> buildExercise(const PracticeSelection& selection)
    {
    case PracticeMode::SCALES: return buildScalePractice(selection);
    case PracticeMode::POSITIONS: return buildPositionPractice(selection);
-   case PracticeMode::STRINGS: return buildStringPractice(selection);
+   case PracticeMode::STRINGS:
+   case PracticeMode::INTERVALS:
+      if (hasIntervals(selection))
+      {
+         return buildIntervalPractice(selection);
+      }
+      return buildStringPractice(selection);
    case PracticeMode::FREEPLAY: return buildFreeplay(selection);
    case PracticeMode::CHORDS:
-   case PracticeMode::INTERVALS:
    {
-      ChordPractice practice = selection.mode == PracticeMode::CHORDS
-         ? buildChordPractice(selection)
-         : buildIntervalPractice(selection);
+      ChordPractice practice = buildChordPractice(selection);
       if (practice.sets.empty())
       {
          return std::nullopt;
@@ -344,16 +445,18 @@ std::string describeExercise(const PracticeSelection& selection)
    case PracticeMode::POSITIONS:
       return "Positions " + joinSelected(selection.positions, position_name) + accidentals;
    case PracticeMode::STRINGS:
-      return "Strings " + joinSelected(selection.strings, string_name) + accidentals;
+   case PracticeMode::INTERVALS:
+      return "Strings " + joinSelected(selection.strings, string_name) + accidentals
+         + (hasIntervals(selection)
+               ? " with "
+                    + joinSelected(
+                       selection.intervals,
+                       [](std::size_t i) { return INTERVALS.at(i).short_label; })
+               : "");
    case PracticeMode::CHORDS:
       return joinSelected(selection.chord_qualities, quality_name) + " chords in "
          + joinSelected(selection.chord_positions, position_name)
          + (selection.top_three_strings ? ", top 3 strings" : "");
-   case PracticeMode::INTERVALS:
-      return "Intervals "
-         + joinSelected(
-            selection.intervals, [](std::size_t i) { return INTERVALS.at(i).short_label; })
-         + " in " + joinSelected(selection.interval_positions, position_name);
    case PracticeMode::PIECE:
       return "Piece " + selection.piece;
    }
@@ -375,7 +478,7 @@ PracticeSelection readSelection(std::istream& in)
          readChoice(line, PRACTICE_MODE_COUNT, mode);
          if (mode.has_value())
          {
-            setMode(selection, static_cast<PracticeMode>(*mode));
+            setMode(selection, offeredMode(*mode));
          }
       }
       else if (key == "last_modes")
@@ -384,7 +487,7 @@ PracticeSelection readSelection(std::istream& in)
          {
             if (value < PRACTICE_MODE_COUNT)
             {
-               const auto mode = static_cast<PracticeMode>(value);
+               const PracticeMode mode = offeredMode(value);
                selection.last_modes.at(static_cast<std::size_t>(sectionOf(mode))) = mode;
             }
          }
@@ -396,7 +499,6 @@ PracticeSelection readSelection(std::istream& in)
       else if (key == "qualities") { readFlags(line, selection.chord_qualities); }
       else if (key == "chord_positions") { readFlags(line, selection.chord_positions); }
       else if (key == "intervals") { readFlags(line, selection.intervals); }
-      else if (key == "interval_positions") { readFlags(line, selection.interval_positions); }
       else if (key == "sharps") { line >> selection.sharps; }
       else if (key == "flats") { line >> selection.flats; }
       else if (key == "top_three") { line >> selection.top_three_strings; }
@@ -406,7 +508,7 @@ PracticeSelection readSelection(std::istream& in)
          std::getline(line >> std::ws, selection.piece);
       }
    }
-   removeUnavailableQualities(selection);
+   removeUnavailableChoices(selection);
    return selection;
 }
 
@@ -423,7 +525,6 @@ void writeSelection(std::ostream& out, const PracticeSelection& selection)
    out << "flats " << selection.flats << '\n';
    out << "top_three " << selection.top_three_strings << '\n';
    writeFlags(out, "intervals", selection.intervals);
-   writeFlags(out, "interval_positions", selection.interval_positions);
    out << "last_modes";
    for (const PracticeMode mode : selection.last_modes)
    {

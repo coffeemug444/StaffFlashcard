@@ -22,7 +22,8 @@ enum class PracticeMode : std::uint8_t
    STRINGS = 2,
    CHORDS = 3,
    FREEPLAY = 4,
-   INTERVALS = 5,
+   INTERVALS = 5, // no longer offered: intervals are an option of STRINGS, and
+                  // files that name this mode are read as that one
    PIECE = 6
 };
 inline constexpr std::size_t PRACTICE_MODE_COUNT = 7;
@@ -85,8 +86,9 @@ struct PracticeSelection
    std::array<bool, FRET_POSITION_NAMES.size()> chord_positions{};
    bool top_three_strings{false};
 
+   // For strings: with any of these chosen, each note is asked for together
+   // with a note that far above it on the next string, instead of alone.
    std::array<bool, INTERVALS.size()> intervals{};
-   std::array<bool, FRET_POSITION_NAMES.size()> interval_positions{};
 
    // The file name of the piece to play; empty if none is chosen.
    std::string piece;
@@ -98,8 +100,19 @@ void setMode(PracticeSelection& selection, PracticeMode mode);
 
 // Whether the chord quality has few enough notes for the selected strings.
 bool isQualityAvailable(const PracticeSelection& selection, std::size_t quality);
-// Deselects chord qualities that are not available.
-void removeUnavailableQualities(PracticeSelection& selection);
+
+// Whether the strings are practised with a second note, see `intervals`.
+bool hasIntervals(const PracticeSelection& selection);
+// Whether the interval can be played from any of the chosen strings. Only the
+// minor 2nd may not: it fits on the G string, and on the A, D and B strings
+// only from one root that needs sharps or flats to be included.
+bool isIntervalAvailable(const PracticeSelection& selection, std::size_t interval);
+// Whether the string can be asked from: the high e string cannot while an
+// interval is chosen, because there is no string above it.
+bool isStringAvailable(const PracticeSelection& selection, std::size_t string);
+
+// Deselects the chord qualities, intervals and strings that are not available.
+void removeUnavailableChoices(PracticeSelection& selection);
 
 // How many sets the active mode has selected; 0 means it cannot be started.
 int selectionCount(const PracticeSelection& selection);

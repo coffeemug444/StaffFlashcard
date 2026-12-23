@@ -277,20 +277,22 @@ TEST_CASE("pitch names count octaves from C")
    CHECK(pitchName({Note::E, 2}) == "E4");
 }
 
-TEST_CASE("intervals are the right distance apart and playable in the position")
+TEST_CASE("intervals are the right distance apart and within reach")
 {
+   constexpr std::array<int, ROOT_STRING_COUNT> ALL_ROOT_STRINGS = {0, 1, 2, 3, 4};
    for (const Note root : ROOT_NOTES)
    {
       for (const Interval& interval : INTERVALS)
       {
-         const std::vector<ChordSet> sets = generateIntervalSets(root, interval, ALL_POSITIONS);
-         // A minor 2nd only fits a position on the G and B strings, or with an
-         // open string, so not every root has one.
+         const std::vector<ChordSet> sets =
+            generateIntervalSets(root, interval, ALL_ROOT_STRINGS);
+         // A minor 2nd only fits on the G and B strings, or with an open
+         // string, so not every root has one.
          CHECK((not sets.empty() or interval.degree.semitones == 1));
          for (const ChordSet& set : sets)
          {
             REQUIRE(set.strings.size() == 2);
-            CHECK(set.strings.back() - set.strings.front() <= 2);
+            CHECK(set.strings.back() - set.strings.front() == 1);
             for (const Chord& chord : set.chords)
             {
                REQUIRE(chord.size() == 2);
@@ -301,16 +303,22 @@ TEST_CASE("intervals are the right distance apart and playable in the position")
                      == interval.degree.letter_offset);
                const std::vector<FretPlace> places = fingeringOf(chord, set);
                const auto [low, high] = std::ranges::minmax(places, {}, &FretPlace::fret);
-               CHECK((low.fret == 0 or high.fret - low.fret <= 3));
+               CHECK(high.fret <= HIGHEST_FRET);
+               CHECK((high.fret - low.fret <= 3 or (low.fret == 0 and high.fret <= 4)));
             }
          }
       }
    }
-   const std::array<int, 1> fifth_position = {5};
-   const std::vector<ChordSet> thirds =
-      generateIntervalSets(Note::C, INTERVALS.at(3), fifth_position);
-   REQUIRE_FALSE(thirds.empty());
+   const std::array<int, 1> a_string = {1};
+   const std::vector<ChordSet> thirds = generateIntervalSets(Note::C, INTERVALS.at(3), a_string);
+   REQUIRE(thirds.size() == 1);
    CHECK(thirds.front().name == "C major 3rd");
-   CHECK(thirds.front().detail == "V - 6-5");
-   CHECK(thirds.front().chords.front() == Chord{{Note::C, 0}, {Note::E, 1}});
+   CHECK(thirds.front().detail == "Root on the A string");
+   CHECK(thirds.front().chords == std::vector<Chord>{{{Note::C, 0}, {Note::E, 1}}});
+
+   // The root keeps its spelling where the other note allows it.
+   CHECK(generateIntervalSets(Note::Db, INTERVALS.at(3), a_string).front().name
+         == "Db major 3rd");
+   CHECK(generateIntervalSets(Note::Ds, INTERVALS.at(3), a_string).front().name
+         == "Eb major 3rd");
 }

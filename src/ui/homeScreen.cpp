@@ -62,7 +62,7 @@ struct KeySpec
 
 constexpr std::array<KeySpec, 10> KEYS = {{
    {"1, 2", "Drill or Play, from this screen"},
-   {"1-5, arrows", "Choose the exercise"},
+   {"1-4, arrows", "Choose the exercise"},
    {"Enter", "Start; while practising, skip a note"},
    {"Backspace", "Go back, or finish the exercise"},
    {"Up, Down", "Scroll the list of pieces"},

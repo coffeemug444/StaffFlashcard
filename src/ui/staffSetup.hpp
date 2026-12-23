@@ -149,7 +149,6 @@ private:
    ButtonGroup m_chord_qualities;
    ButtonGroup m_chord_positions;
    ButtonGroup m_intervals;
-   ButtonGroup m_interval_positions;
    std::vector<std::string> m_piece_files;
    int m_piece_scroll{0}; // the first row of pieces in view
    ButtonGroup m_pieces; // the pieces in view

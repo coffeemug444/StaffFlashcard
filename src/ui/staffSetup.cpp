@@ -69,7 +69,7 @@ constexpr std::array<ModeSpec, PRACTICE_MODE_COUNT> MODES = {{
    {"Strings", "Pick the strings to be asked from, low E to high e."},
    {"Chords", "Pick chord qualities and positions; every root is included."},
    {"Freeplay", "Pick a key; notes outside it will show accidentals."},
-   {"Intervals", "Pick intervals and positions; every root is included."},
+   {"Intervals", ""}, // not offered: an option of the strings
    {"Pieces", "Pick a piece, or import one from a scan or a photo."},
 }};
 
@@ -86,7 +86,7 @@ constexpr std::array<SectionSpec, PRACTICE_SECTION_COUNT> SECTIONS = {{
 }};
 
 // As wide as fits the section with the most tabs.
-constexpr float TAB_WIDTH = (PANEL_WIDTH - (4.f * TAB_GAP)) / 5.f;
+constexpr float TAB_WIDTH = (PANEL_WIDTH - (3.f * TAB_GAP)) / 4.f;
 
 // The tabs start at the left edge of the panel.
 ButtonGroup::Layout tabLayout(PracticeSection section)
@@ -137,12 +137,14 @@ constexpr ButtonGroup::Layout CHORD_QUALITY_LAYOUT{
    .gap = ui::BUTTON_GAP,
    .columns = 5,
 };
+// On the strings page, below the accidentals.
+constexpr float INTERVAL_LABEL_TOP = 366.f;
 constexpr ButtonGroup::Layout INTERVAL_LAYOUT{
    .center_x = CENTER_X,
-   .top = CHORD_QUALITY_TOP,
-   .button_size = {130.f, ui::BUTTON_HEIGHT},
+   .top = 394.f,
+   .button_size = {92.f, ui::BUTTON_HEIGHT},
    .gap = ui::BUTTON_GAP,
-   .columns = 6,
+   .columns = INTERVALS.size(),
 };
 // One piece per row: its name, the buttons to rename and delete it, and a
 // scroll bar beside the rows.
@@ -280,9 +282,18 @@ std::string countedSets(int count, std::string_view kind)
 std::string statusText(const PracticeSelection& selection)
 {
    const int count = selectionCount(selection);
+   const bool intervals = selection.mode == PracticeMode::STRINGS and hasIntervals(selection);
    if (count == 0)
    {
+      if (intervals and std::ranges::contains(selection.strings, true))
+      {
+         return "These intervals cannot be played from these strings.";
+      }
       return std::string{specFor(selection.mode).hint};
+   }
+   if (intervals)
+   {
+      return "Each note with the second note on the next string up.";
    }
    switch (selection.mode)
    {
@@ -293,7 +304,7 @@ std::string statusText(const PracticeSelection& selection)
       return selection.top_three_strings ? "Top 3 strings only; all roots included."
                                          : "All strings and all roots included.";
    case PracticeMode::FREEPLAY: return "Play any note to display it in this key.";
-   case PracticeMode::INTERVALS: return "All roots included, on neighbouring strings.";
+   case PracticeMode::INTERVALS: return "";
    case PracticeMode::PIECE: return "Played from start to end, one note at a time.";
    }
    std::unreachable();
@@ -327,11 +338,9 @@ StaffSetup::StaffSetup(
    , m_chord_positions{
         labelsOf(FRET_POSITION_NAMES), CHORD_POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
    , m_intervals{
-        labelsOf(INTERVALS, &Interval::button_label),
+        labelsOf(INTERVALS, &Interval::short_label),
         INTERVAL_LAYOUT,
         ButtonGroup::Choice::MULTIPLE}
-   , m_interval_positions{
-        labelsOf(FRET_POSITION_NAMES), CHORD_POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
    , m_pieces{{}, pieceLayout(0), ButtonGroup::Choice::SINGLE}
    , m_import_button{
         "Import", [this] { m_callbacks.import_piece(); }, IMPORT_BUTTON_SIZE}
@@ -355,7 +364,7 @@ StaffSetup::StaffSetup(
    , m_string_label{makeSectionLabel("Strings", LABEL_TOP)}
    , m_chord_quality_label{makeSectionLabel("Chord quality", CHORD_QUALITY_LABEL_TOP)}
    , m_chord_position_label{makeSectionLabel("Positions", CHORD_POSITION_LABEL_TOP)}
-   , m_interval_label{makeSectionLabel("Intervals", CHORD_QUALITY_LABEL_TOP)}
+   , m_interval_label{makeSectionLabel("With a second note above (optional)", INTERVAL_LABEL_TOP)}
    , m_piece_range{"", 15.f, &theme::Theme::text_muted}
    , m_accidentals_label{makeSectionLabel("Include accidentals", CHECKBOX_TOP)}
    , m_status{"", 16.f, &theme::Theme::text_secondary}
@@ -392,8 +401,8 @@ StaffSetup::StaffSetup(
       .labels = {&m_position_label, &m_accidentals_label},
    };
    page(PracticeMode::STRINGS) = {
-      .widgets = {&m_strings, &m_sharps, &m_flats, &m_hint_option, &m_sprint},
-      .labels = {&m_string_label, &m_accidentals_label},
+      .widgets = {&m_strings, &m_sharps, &m_flats, &m_intervals, &m_hint_option, &m_sprint},
+      .labels = {&m_string_label, &m_accidentals_label, &m_interval_label},
    };
    page(PracticeMode::CHORDS) = {
       .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings,
@@ -401,16 +410,12 @@ StaffSetup::StaffSetup(
       .labels = {&m_chord_quality_label, &m_chord_position_label},
    };
 
-   page(PracticeMode::INTERVALS) = {
-      .widgets = {&m_intervals, &m_interval_positions, &m_hint_option, &m_sprint},
-      .labels = {&m_interval_label, &m_chord_position_label},
-   };
    page(PracticeMode::PIECE) = {
       .widgets = {&m_pieces, &m_hint_option, &m_import_button},
       .labels = {&m_piece_range},
    };
 
-   removeUnavailableQualities(m_selection);
+   removeUnavailableChoices(m_selection);
    updateWidgets();
 }
 
@@ -829,7 +834,6 @@ PracticeSelection StaffSetup::readWidgets() const
       .chord_positions = m_chord_positions.flags<FRET_POSITION_NAMES.size()>(),
       .top_three_strings = m_top_three_strings.checked(),
       .intervals = m_intervals.flags<INTERVALS.size()>(),
-      .interval_positions = m_interval_positions.flags<FRET_POSITION_NAMES.size()>(),
       // No button is checked while the chosen piece is out of view.
       .piece = m_pieces.selected()
                   .transform([&](std::size_t i) {
@@ -861,7 +865,6 @@ void StaffSetup::updateWidgets()
    m_chord_positions.setFlags(m_selection.chord_positions);
    m_top_three_strings.setChecked(m_selection.top_three_strings);
    m_intervals.setFlags(m_selection.intervals);
-   m_interval_positions.setFlags(m_selection.interval_positions);
    const auto piece = std::ranges::find(m_piece_files, m_selection.piece);
    const std::size_t index = static_cast<std::size_t>(piece - m_piece_files.begin());
    const bool in_view = piece != m_piece_files.end() and index >= firstListedPiece()
@@ -870,6 +873,14 @@ void StaffSetup::updateWidgets()
    for (std::size_t i = 0; i < m_selection.chord_qualities.size(); ++i)
    {
       m_chord_qualities.setEnabled(i, isQualityAvailable(m_selection, i));
+   }
+   for (std::size_t i = 0; i < m_selection.intervals.size(); ++i)
+   {
+      m_intervals.setEnabled(i, isIntervalAvailable(m_selection, i));
+   }
+   for (std::size_t i = 0; i < m_selection.strings.size(); ++i)
+   {
+      m_strings.setEnabled(i, isStringAvailable(m_selection, i));
    }
 
    m_start_button.setEnabled(selectionCount(m_selection) > 0);
@@ -957,7 +968,7 @@ void StaffSetup::mouseUp(sf::Vector2f pos)
    }
 
    PracticeSelection selection = readWidgets();
-   removeUnavailableQualities(selection);
+   removeUnavailableChoices(selection);
    if (selection != m_selection)
    {
       m_selection = selection;

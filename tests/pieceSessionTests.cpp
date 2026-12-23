@@ -385,5 +385,5 @@ TEST_CASE("each section remembers its last mode")
          ++offered;
       }
    }
-   CHECK(offered == PRACTICE_MODE_COUNT);
+   CHECK(offered == PRACTICE_MODE_COUNT - 1); // all but the old intervals mode
 }
