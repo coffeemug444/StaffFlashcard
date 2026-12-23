@@ -151,6 +151,21 @@ TEST_CASE("recorded chords with a low bass are recognised")
    }
 }
 
+TEST_CASE("a note is recognised a twelfth above another chord note")
+{
+   // The upper note coincides with the lower one's third harmonic.
+   const std::vector<std::vector<Fingering>> chords = {
+      {{0, 8}, {1, 7}, {4, 8}},
+      {{0, 6}, {1, 9}, {5, 9}},
+      {{0, 8}, {3, 8}, {4, 8}},
+   };
+   for (const std::vector<Fingering>& chord : chords)
+   {
+      CAPTURE(chord.front().fret);
+      CHECK(completesTarget(mixSamples(chord), notesOf(chord)));
+   }
+}
+
 TEST_CASE("a recorded chord with a wrong note is rejected")
 {
    const std::vector<Fingering> e_major = {{0, 0}, {1, 2}, {3, 1}};

@@ -208,9 +208,11 @@ std::vector<NoteOctave> detectSingleNote(const BinArray<double>& powers)
    return accepted ? std::vector{note} : std::vector<NoteOctave>{};
 }
 
-// Partials of a nylon-string guitar note whose equal-tempered bin is close to
-// the harmonic frequency, with their approximate strength relative to the
-// fundamental. The highest two are too weak to be worth subtracting.
+// Partials of a guitar note whose equal-tempered bin is close to the harmonic
+// frequency, with their approximate strength relative to the fundamental. The
+// 3rd harmonic is tuned on the recordings in tests/samples: a higher weight
+// misses chords with a note a twelfth above another, a lower one accepts more
+// wrong notes there. The highest two are too weak to be worth subtracting.
 struct Partial
 {
    int offset;
@@ -218,7 +220,7 @@ struct Partial
 };
 constexpr std::array<Partial, 9> CHORD_PARTIALS = {{
    {12, 0.45}, // 2nd harmonic
-   {19, 0.30}, // 3rd harmonic
+   {19, 0.20}, // 3rd harmonic
    {24, 0.22}, // 4th harmonic
    {28, 0.15}, // 5th harmonic
    {31, 0.10}, // 6th harmonic
