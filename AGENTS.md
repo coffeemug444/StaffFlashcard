@@ -1,27 +1,41 @@
 # AGENTS.md
 
-## Build and run
+## Build, test and run
 
-- Configure/build from repo root: `cmake -S . -B build && cmake --build build -j`
-- Binary: `build/bin/StaffFlashcard`. Run it **from `build/bin`** (`cd build/bin && ./StaffFlashcard`): the code opens `font.ttf` and `saved_device.dat` by relative path, and asserts if either is missing.
-- CMake fetches SFML 3.0.0 and fmt 12.1.0 via `FetchContent` (network needed on a fresh configure; the system SFML package from the README is not used by CMake). Requires CMake >= 3.28 and C++23.
-- No globbing: add new `.cpp` files explicitly to `add_executable` in `CMakeLists.txt`.
-- Resource files in `resource/` are copied to `build/bin` at configure time; re-run configure after changing them. `saved_device.dat` and `saved_selection.dat` are read from the current working directory.
-- All targets compile with `-Wall -Wextra -Wpedantic -O3 -march=native -pg` (gprof). `-march=native` makes the binary CPU-specific; rebuild on the target machine. There is no test suite, lint target, or formatter; `.clang-tidy` exists but is not wired into CMake. Verification is build + manual run with an audio input device (headless environments cannot exercise it).
-- Compile-time audio debug logging: uncomment `#define DEBUG` in `src/audio/audioProcessor.cpp`.
+- Configure/build from repo root: `cmake -S . -B build && cmake --build build -j`. Defaults to a Release build.
+- Tests: `ctest --test-dir build --output-on-failure` (doctest, in `tests/`). Disable with `-DBUILD_TESTING=OFF`.
+- Binary: `build/bin/StaffFlashcard`. It finds `font.ttf`, `saved_device.dat` and `saved_selection.dat` next to the executable (`appFile()` in `src/platform/appPaths.*`), so the working directory does not matter. Missing `.dat` files are created.
+- CMake fetches SFML 3.0.0 and doctest via `FetchContent` (network needed on a fresh configure). Requires CMake >= 3.28 and C++23.
+- No globbing: add new `.cpp` files explicitly in `CMakeLists.txt` or `tests/CMakeLists.txt`.
+- `resource/font.ttf` is copied to `build/bin` at configure time.
+- Options: `-DSTAFF_AUDIO_DEBUG=ON` logs note detection to stderr; `-DSTAFF_PROFILING=ON` adds gprof instrumentation.
+- Windows cross-build: `cmake -S . -B build-windows -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/mingw-w64-toolchain.cmake`.
+- `.clang-tidy` exists but is not wired into CMake. There is no formatter config.
+- Rendering and real audio are not covered by tests; check them by running the app with an audio input device.
 
 ## Layout and runtime flow
 
-- `src/main.*`: `Main` owns the 3-stage UI state machine `AUDIO_SETUP` -> `NOTES_SETUP` -> `RUNNING`; stages switch via callbacks bound in the `Main` constructor. Member declaration order matters because `AudioSetup` can invoke a callback during construction.
-- `src/audio/`: `AudioSetup` reads `saved_device.dat`; if that device is available it auto-selects and skips the device picker, otherwise shows device buttons. Selecting a device overwrites `saved_device.dat` in the **current working directory** (`build/bin`). `AudioProcessor` (SFML `SoundRecorder`) analyzes a sliding 250 ms Hann-windowed buffer every 50 ms at 44.1 kHz, scores individual notes and octaves from 55 Hz (A1) with exact-frequency Goertzel harmonics, and invokes `Staff::guessNote(NoteOctave)`.
-- `src/music/`: note/music-theory helpers in `types.*` (enharmonic `Note` spellings, keys, fret positions, note sets); `glyphs.hpp` holds Unicode musical glyph constants.
-- `src/ui/`: `Clickable` implements shared button hover/press/toggle/disabled/radio behavior and styling for `Button`, `ToggleButton`, and `Checkbox`; `theme.hpp` holds the palette and `text.hpp` provides text creation/alignment helpers. `StaffSetup` is organised into three tabbed modes (Scales, Fret Positions, Strings) with selectors retained per mode; root and scale selectors are single-choice (radio) controls, while positions and strings are multi-select. It also has a shared Sharps/Flats filter in the position/string tabs, a Back button, and a single primary Start Practice button disabled until a valid selection is made. `font.hpp` exposes the lazily loaded global font (`ui::font()`).
-- `src/game/staff.cpp`: `Staff` shows random notes, requires a 500 ms timeout after each note and 3 consecutive correct guesses before advancing (an internal accuracy detail, not surfaced in the UI). It also draws the selected set name, a controls hint, and live recognition feedback: a subtle glow around the target note when the current pitch and octave are recognised, or a faint ghost note at the recognised pitch/octave when it does not match. Keys: `Enter` starts from the notes setup or cheats while running (counts as a correct guess), `Backspace` goes back a stage, `Escape` closes.
+`flashcard_core` is a static library with everything that needs neither a window nor an audio device. Keep SFML out of it so it stays testable. The rest is linked into the app directly.
+
+Core:
+- `src/music/`: `note` (spellings, pitch and staff indices), `scales` (scales, key signatures, spelling in a key), `fretboard` (strings and positions), `chords` (qualities and voicings). `glyphs.hpp` holds Unicode musical glyphs.
+- `src/audio/noteDetector`: analyses one 250 ms Hann window with exact-frequency Goertzel filters from 55 Hz (A1). Scores single notes, or checks a chord target and reports it after 3 stable windows.
+- `src/audio/detectionChannel`: the only state shared with the audio thread. Each target has a generation; detections for an older target are dropped.
+- `src/game/`: `exercise` (what to practise, a variant of notes, chords or freeplay), `practiceSelection` (setup choices, their file format, and building an exercise), `practiceSession` (the rules: random choice, 500 ms timeout after each target, 3 consecutive correct guesses to advance, feedback). Time and the random seed are passed in.
+
+App:
+- `src/app.*`: `App` owns the window and the stages `AUDIO_SETUP` -> `PRACTICE_SETUP` -> `RUNNING`. The saved device is selected at startup if available. Device failures return to the audio setup with a message. `App` also moves detections from the channel into the session.
+- `src/audio/audioProcessor`: SFML `SoundRecorder` that runs the detector every 50 ms.
+- `src/ui/`: `Interactive` is the interface of widgets, groups and screens. `Clickable` implements button behaviour and styling for the controls in `widgets.hpp`; `ButtonGroup` lays out a grid of toggles, single- or multi-choice. `AudioSetup` and `StaffSetup` are the setup screens; `StaffView` draws a `PracticeSession`.
+
+Keys: `Enter` starts from the practice setup or cheats while running (counts as one correct guess), `Backspace` goes back a stage, `Escape` closes.
 
 ## Gotchas
 
-- Fret-position note sets are matched by name via `fretPositionFromName` against `FRET_POSITION_NAMES` in `src/music/types.*` (`"IIX"` is the displayed name for position 8); `StaffSetup` and `Staff` share this table, so keep the name/position mapping and the `"no same fret twice"` logic in `Staff::setRandomNote` in sync.
-- `Note` enum contains enharmonic spellings grouped in flat/natural/sharp triplets; pitch comparisons go through `toneIndex()` (0..11, A = 0) / `noteOctaveIndex()`, not enum values. `getModifier()` relies on that enum ordering.
-- `getNotesForKey` derives scales from scale-degree templates and the root's letter/pitch, throwing if any degree would need a double sharp or flat. `StaffSetup` exposes 12 root spellings chosen so major, minor, and both pentatonic scales always use at most single accidentals; do not add roots without checking that invariant.
-- Assertions use `bs_assert` from `src/bs_assert.hpp`, which throws `std::logic_error` on failure (not disabled by `NDEBUG`). Audio `setDevice` / `start` return values are still stored before asserting.
-- Rendering uses Unicode musical glyphs from `resource/font.ttf`; missing glyphs come from that font file.
+- `Note` groups enharmonic spellings in flat/natural/sharp triplets, and `letterIndex()`, `getModifier()` and `makeNote()` rely on that order. Compare pitches with `toneIndex()` (0..11, A = 0) or `noteOctaveIndex()` (semitones above the open low E), never with enum values.
+- Octaves run from E to D#, so `{Eb, 1}` and `{Ds, 0}` are the same pitch.
+- `ROOT_NOTES` spellings are chosen so that every scale needs at most single accidentals; the tests check this. Chords may respell their root for the same reason (e.g. B# diminished 7th).
+- `saved_selection.dat` stores indices into `ROOT_NOTES`, `SCALES`, `FRET_POSITION_NAMES`, `STRING_NAMES` and `allChordQualities()`, and the values of `PracticeMode`. Reordering any of them changes the meaning of saved files.
+- Low semitones are only about one DFT bin apart, so a low note leaks into its neighbours; `windowLeakage()` accounts for that when looking for extra chord notes.
+- `AudioSetup::setDevices` destroys its buttons, so it must not be called from their click callback.
+- `bs_assert` from `src/bs_assert.hpp` throws `std::logic_error` on failure and is not disabled by `NDEBUG`. `main` reports uncaught exceptions and exits with an error.
