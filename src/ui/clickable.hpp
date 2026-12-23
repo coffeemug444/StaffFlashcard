@@ -30,6 +30,8 @@ class Clickable : public Interactive
 {
 public:
    bool checked() const { return m_checked; }
+   // The colour of its text as it looks now, for what is drawn over it.
+   sf::Color textColor() const { return colors().text; }
    bool hovered() const { return m_hovered; }
    // The area that reacts to the mouse, including any text beside the control.
    sf::FloatRect bounds() const;

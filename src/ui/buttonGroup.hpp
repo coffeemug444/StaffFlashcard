@@ -34,6 +34,8 @@ public:
    std::size_t size() const { return m_buttons.size(); }
 
    std::optional<std::size_t> selected() const;
+   // The colour of a button's text as it looks now, for what is drawn over it.
+   sf::Color textColor(std::size_t index) const { return m_buttons.at(index).textColor(); }
    void select(std::optional<std::size_t> index);
 
    // A group may have fewer buttons than flags: the flags without a button

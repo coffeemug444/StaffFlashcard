@@ -51,8 +51,14 @@ public:
 
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override
    {
+      drawIn(target, states, theme::current().*m_color);
+   }
+
+   // In a colour that is not one of the theme's own, such as a button's.
+   void drawIn(sf::RenderTarget& target, sf::RenderStates states, sf::Color color) const
+   {
       sf::Text text = m_text;
-      text.setFillColor(theme::current().*m_color);
+      text.setFillColor(color);
       target.draw(text, states);
    }
 

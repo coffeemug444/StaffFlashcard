@@ -722,7 +722,8 @@ void StaffSetup::drawPieceList(sf::RenderTarget& target, sf::RenderStates states
          PIECE_NAME_SIZE,
          &theme::Theme::text_primary};
       name.placeLeftMiddle(PIECE_LEFT + PIECE_LABEL_INSET, row_box(row).getCenter().y);
-      target.draw(name, states);
+      // In the colour of the button below it, which is light while it is chosen.
+      name.drawIn(target, states, m_pieces.textColor(row));
    }
    for (std::size_t i = 0; i < m_piece_actions.size(); ++i)
    {
