@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 class Staff : public sf::Drawable
@@ -14,6 +15,7 @@ class Staff : public sf::Drawable
 public:
    Staff(sf::Vector2f view_size, float staff_height);
 
+   void setViewSize(sf::Vector2f view_size);
    void setNotes(const std::vector<NoteSet>& note_sets);
 
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
@@ -34,11 +36,13 @@ private:
    };
 
    void drawCurrentNotes();
+   void drawKeySignature(sf::RenderTarget& target) const;
    void drawLedgerLines(
       sf::RenderTarget& target,
       int min_staff_position,
       int max_staff_position,
-      std::uint8_t alpha = 255) const;
+      std::uint8_t alpha = 255,
+      float x_offset = 0.f) const;
    void drawFeedback(sf::RenderTarget& target, float intensity) const;
    void drawGlow(
       sf::RenderTarget& target,
@@ -49,13 +53,16 @@ private:
       sf::RenderTarget& target,
       NoteOctave note,
       sf::Color color,
-      float x_offset) const;
+      float x_offset,
+      std::optional<NoteModifier> accidental) const;
+   float freeplayNoteOffset() const;
    sf::Vector2f notePosition(NoteOctave note, float x_offset) const;
    std::vector<float> noteOffsets(const std::vector<NoteOctave>& notes) const;
    float feedbackIntensity() const;
 
    void setCorrectFeedback();
    void setIncorrectFeedback(const std::vector<NoteOctave>& detected_notes);
+   void setFreeplayNote(const std::vector<NoteOctave>& detected_notes);
    void setRandomNote();
    void guessNotes(const std::vector<NoteOctave>& detected_notes);
 
@@ -90,6 +97,9 @@ private:
 
    mutable sf::RenderTexture m_ghost_texture;
 
+   bool m_freeplay{false};
+   std::optional<KeySignature> m_key_signature;
+   std::optional<NoteModifier> m_freeplay_accidental;
    bool m_display_note{false};
 
    Feedback m_feedback{Feedback::NONE};

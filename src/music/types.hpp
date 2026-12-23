@@ -103,12 +103,27 @@ struct Chord
    bool operator==(const Chord&) const = default;
 };
 
+struct KeySignature
+{
+   NoteModifier accidental{NoteModifier::NATURAL};
+   std::vector<NoteOctave> positions;
+   std::array<NoteModifier, 7> letter_modifiers{};
+};
+
+struct SpelledNote
+{
+   NoteOctave note;
+   std::optional<NoteModifier> accidental;
+};
+
 struct NoteSet
 {
    std::vector<NoteOctave> notes;
    std::string name;
    std::vector<Chord> chords;
    std::string detail;
+   bool freeplay{false};
+   std::optional<KeySignature> key_signature;
 };
 
 // Fret positions are 1-based; the displayed name for position 8 is "IIX".
@@ -138,6 +153,8 @@ NoteOctave noteAtStringFret(int string, int fret, Note spelling);
 
 std::vector<Note> getAllNotes();
 std::vector<Note> getNotesForKey(Note note, Key key);
+KeySignature keySignatureForKey(Note note, Key key);
+SpelledNote spellNoteInKey(NoteOctave detected, const KeySignature& key_signature);
 
 std::vector<NoteOctave> noteOctavesForString(int string);
 std::vector<NoteOctave> noteOctavesForPosition(int position);

@@ -57,11 +57,12 @@ constexpr std::array<ScaleSpec, 4> SCALES = {{
    {Key::MINOR_PENTATONIC, "Minor Pentatonic", "minor pentatonic"},
 }};
 
-constexpr std::array<const char*, 4> MODE_LABELS = {
+constexpr std::array<const char*, 5> MODE_LABELS = {
    "Scales",
-   "Fret Positions",
+   "Positions",
    "Strings",
    "Chords",
+   "Freeplay",
 };
 
 constexpr float WINDOW_WIDTH = 780.f;
@@ -413,6 +414,17 @@ StaffSetup::StaffSetup(
    }
    triad_widgets.push_back(&m_top_three_strings_checkbox);
 
+   auto& freeplay_widgets =
+      m_mode_widgets.at(static_cast<std::size_t>(Mode::FREEPLAY));
+   for (ToggleButton& button : m_root_buttons)
+   {
+      freeplay_widgets.push_back(&button);
+   }
+   for (ToggleButton& button : m_scale_buttons)
+   {
+      freeplay_widgets.push_back(&button);
+   }
+
    loadSavedSelection();
 }
 
@@ -457,7 +469,7 @@ void StaffSetup::loadSavedSelection()
       {
          int mode = 0;
          if (line >> mode and mode >= 0
-             and mode <= static_cast<int>(Mode::TRIADS))
+             and mode <= static_cast<int>(Mode::FREEPLAY))
          {
             saved_mode = static_cast<Mode>(mode);
          }
@@ -630,6 +642,10 @@ void StaffSetup::setMode(Mode mode)
          "All roots and strings are included. Pick chord quality and positions.");
       updateTriadAvailability();
       break;
+   case Mode::FREEPLAY:
+      m_hint_label.setString(
+         "Pick a key/scale; notes outside it will show accidentals.");
+      break;
    }
    ui::placeLeft(
       m_hint_label,
@@ -662,6 +678,8 @@ int StaffSetup::selectionCount() const
       return countChecked(m_string_buttons);
    case Mode::TRIADS:
       return countChecked(m_quality_buttons) * countChecked(m_triad_position_buttons);
+   case Mode::FREEPLAY:
+      return countChecked(m_root_buttons) * countChecked(m_scale_buttons);
    }
    std::unreachable();
 }
@@ -699,6 +717,11 @@ void StaffSetup::refreshSelectionState()
                   : "All strings and all roots included.")
             : "Pick quality and position(s).");
       break;
+   case Mode::FREEPLAY:
+      m_status_text.setString(
+         count > 0 ? "Play any note to display it in this key."
+                   : "Pick a root and a scale to start.");
+      break;
    }
    const float footer_center =
       ((m_mode == Mode::TRIADS) ? TRIAD_FOOTER_TOP : FOOTER_TOP)
@@ -730,6 +753,9 @@ void StaffSetup::useSelected()
    case Mode::TRIADS:
       useSelectedTriads();
       break;
+   case Mode::FREEPLAY:
+      useSelectedFreeplay();
+      break;
    }
 }
 
@@ -756,6 +782,8 @@ void StaffSetup::useSelectedScales()
             .name=std::string{root.label} + " " + scale.name,
             .chords={},
             .detail={},
+            .freeplay=false,
+            .key_signature=std::nullopt,
          });
       }
    }
@@ -763,6 +791,36 @@ void StaffSetup::useSelectedScales()
    if (not note_sets.empty())
    {
       m_pick_notes(note_sets);
+   }
+}
+
+void StaffSetup::useSelectedFreeplay()
+{
+   for (std::size_t scale_index = 0; scale_index < m_scale_buttons.size(); ++scale_index)
+   {
+      if (not m_scale_buttons.at(scale_index).checked())
+      {
+         continue;
+      }
+      const ScaleSpec& scale = SCALES.at(scale_index);
+      for (std::size_t root_index = 0; root_index < m_root_buttons.size(); ++root_index)
+      {
+         if (not m_root_buttons.at(root_index).checked())
+         {
+            continue;
+         }
+         const RootSpec& root = ROOTS.at(root_index);
+         const std::vector<Note> scale_notes = getNotesForKey(root.note, scale.key);
+         m_pick_notes({NoteSet{
+            .notes=notesInOctaves(scale_notes, ALL_OCTAVES),
+            .name=std::string{root.label} + " " + scale.name,
+            .chords={},
+            .detail="Freeplay",
+            .freeplay=true,
+            .key_signature=keySignatureForKey(root.note, scale.key),
+         }});
+         return;
+      }
    }
 }
 
@@ -778,6 +836,8 @@ void StaffSetup::useSelectedStrings()
             .name=STRING_NAMES.at(i),
             .chords={},
             .detail={},
+            .freeplay=false,
+            .key_signature=std::nullopt,
          });
       }
    }
@@ -800,6 +860,8 @@ void StaffSetup::useSelectedPositions()
             .name=std::string{FRET_POSITION_NAMES.at(i)},
             .chords={},
             .detail={},
+            .freeplay=false,
+            .key_signature=std::nullopt,
          });
       }
    }
@@ -954,6 +1016,10 @@ void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) con
    case Mode::TRIADS:
       target.draw(m_triad_quality_label);
       target.draw(m_triad_position_label);
+      break;
+   case Mode::FREEPLAY:
+      target.draw(m_root_label);
+      target.draw(m_scale_label);
       break;
    }
 

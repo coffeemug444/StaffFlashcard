@@ -303,3 +303,133 @@ std::vector<Note> getNotesForKey(Note note, Key key)
    }
    return notes;
 }
+
+KeySignature keySignatureForKey(Note note, Key key)
+{
+   Key diatonic_key = key;
+   if (key == Key::MAJOR_PENTATONIC)
+   {
+      diatonic_key = Key::MAJOR;
+   }
+   else if (key == Key::MINOR_PENTATONIC)
+   {
+      diatonic_key = Key::MINOR;
+   }
+
+   const std::vector<Note> scale_notes = getNotesForKey(note, diatonic_key);
+   KeySignature result{};
+   result.letter_modifiers.fill(NoteModifier::NATURAL);
+
+   int sharp_count = 0;
+   int flat_count = 0;
+   for (const Note scale_note : scale_notes)
+   {
+      const NoteModifier modifier = getModifier(scale_note);
+      result.letter_modifiers.at(static_cast<std::size_t>(letterIndex(scale_note))) =
+         modifier;
+      if (modifier == NoteModifier::SHARP)
+      {
+         ++sharp_count;
+      }
+      else if (modifier == NoteModifier::FLAT)
+      {
+         ++flat_count;
+      }
+   }
+
+   // Standard treble-clef key signature positions, ordered F C G D A E B
+   // for sharps and B E A D G C F for flats. Every position stays between
+   // F just above the bottom line and G just over the top line.
+   static constexpr std::array<NoteOctave, 7> SHARP_POSITIONS = {{
+      {Note::Fs, 2}, // top line
+      {Note::Cs, 1}, // third space
+      {Note::Gs, 2}, // space above top line
+      {Note::Ds, 1}, // fourth line
+      {Note::As, 1}, // second space
+      {Note::Es, 2}, // top space
+      {Note::Bs, 1}, // middle line
+   }};
+   static constexpr std::array<NoteOctave, 7> FLAT_POSITIONS = {{
+      {Note::Bb, 1}, // middle line
+      {Note::Eb, 2}, // top space
+      {Note::Ab, 1}, // second space
+      {Note::Db, 1}, // fourth line
+      {Note::Gb, 1}, // second line
+      {Note::Cb, 1}, // third space
+      {Note::Fb, 1}, // bottom space
+   }};
+
+   if (sharp_count > 0)
+   {
+      bs_assert(flat_count == 0);
+      result.accidental = NoteModifier::SHARP;
+      result.positions.assign(
+         SHARP_POSITIONS.begin(),
+         std::next(SHARP_POSITIONS.begin(), sharp_count));
+   }
+   else if (flat_count > 0)
+   {
+      result.accidental = NoteModifier::FLAT;
+      result.positions.assign(
+         FLAT_POSITIONS.begin(),
+         std::next(FLAT_POSITIONS.begin(), flat_count));
+   }
+   return result;
+}
+
+SpelledNote spellNoteInKey(NoteOctave detected, const KeySignature& key_signature)
+{
+   const int target_index = noteOctaveIndex(detected);
+
+   auto findMatchingOctave = [&](Note candidate) -> std::optional<NoteOctave> {
+      for (int delta = -1; delta <= 1; ++delta)
+      {
+         const NoteOctave note_octave{candidate, detected.octave + delta};
+         if (noteOctaveIndex(note_octave) == target_index)
+         {
+            return note_octave;
+         }
+      }
+      return std::nullopt;
+   };
+
+   // 1. Check if the pitch belongs to the key signature (no accidental marker).
+   for (int letter = 0; letter < 7; ++letter)
+   {
+      const NoteModifier modifier =
+         key_signature.letter_modifiers.at(static_cast<std::size_t>(letter));
+      const int modifier_index = static_cast<int>(modifier) + 1;
+      const Note candidate = static_cast<Note>((letter * 3) + modifier_index);
+      if (const std::optional<NoteOctave> match = findMatchingOctave(candidate))
+      {
+         return {.note=*match, .accidental=std::nullopt};
+      }
+   }
+
+   // 2. Check if it is a natural note cancelling a key-signature accidental.
+   for (int letter = 0; letter < 7; ++letter)
+   {
+      const Note candidate = static_cast<Note>((letter * 3) + 1);
+      if (const std::optional<NoteOctave> match = findMatchingOctave(candidate))
+      {
+         return {.note=*match, .accidental=NoteModifier::NATURAL};
+      }
+   }
+
+   // 3. Chromatic note outside the key: prefer flats in flat keys, sharps otherwise.
+   const NoteModifier preferred_modifier =
+      key_signature.accidental == NoteModifier::FLAT
+         ? NoteModifier::FLAT
+         : NoteModifier::SHARP;
+   const int modifier_index = static_cast<int>(preferred_modifier) + 1;
+   for (int letter = 0; letter < 7; ++letter)
+   {
+      const Note candidate = static_cast<Note>((letter * 3) + modifier_index);
+      if (const std::optional<NoteOctave> match = findMatchingOctave(candidate))
+      {
+         return {.note=*match, .accidental=preferred_modifier};
+      }
+   }
+
+   return {.note=detected, .accidental=getModifier(detected.note)};
+}

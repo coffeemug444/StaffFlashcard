@@ -32,6 +32,7 @@ sf::Vector2<B> convertVec(const sf::Vector2<A>& vec)
 }
 
 constexpr sf::Vector2f RUNNING_SIZE{270.f, 510.f};
+constexpr sf::Vector2f FREEPLAY_RUNNING_SIZE{412.f, 510.f};
 
 } // namespace
 
@@ -182,13 +183,16 @@ void Main::gotoNotesSetup()
 
 void Main::gotoRunning(const std::vector<NoteSet>& notes)
 {
-   setWindowSize(RUNNING_SIZE);
+   const bool freeplay = not notes.empty() and notes.front().freeplay;
+   const sf::Vector2f running_size = freeplay ? FREEPLAY_RUNNING_SIZE : RUNNING_SIZE;
+   setWindowSize(running_size);
    const bool started = m_audio_processor.start();
    bs_assert(started);
    if (not started)
    {
       return;
    }
+   m_staff.setViewSize(running_size);
    m_staff.setNotes(notes);
    m_stage = Stage::RUNNING;
 }

@@ -22,6 +22,9 @@ constexpr int CORRECT_GUESSES_TO_ADVANCE = 3;
 constexpr float FEEDBACK_HOLD_MILLISECONDS = 120.f;
 constexpr float FEEDBACK_FADE_MILLISECONDS = 220.f;
 constexpr std::uint8_t GHOST_NOTE_ALPHA = 90;
+constexpr float KEY_SIGNATURE_START_X = 106.f;
+constexpr float KEY_SIGNATURE_SPACING = 22.f;
+constexpr float FREEPLAY_NOTE_BASE_OFFSET = 30.f;
 
 } // namespace
 
@@ -88,14 +91,51 @@ Staff::Staff(sf::Vector2f view_size, float staff_height)
    ui::placeCentered(m_hint_secondary, center_x, 484.f);
 }
 
+void Staff::setViewSize(sf::Vector2f view_size)
+{
+   m_view_size = view_size;
+   const std::size_t staff_glyphs = view_size.x > 280.f ? 3 : 2;
+   m_lines.setString(sf::String{std::u32string(staff_glyphs, glyphs::STAFF)});
+
+   const float center_x = m_view_size.x / 2.f;
+   ui::placeCentered(m_hint, center_x, 466.f);
+   ui::placeCentered(m_hint_secondary, center_x, 484.f);
+}
+
 void Staff::setNotes(const std::vector<NoteSet>& note_sets)
 {
    m_note_sets = note_sets;
+   m_freeplay = not m_note_sets.empty() and m_note_sets.front().freeplay;
+   if (m_freeplay)
+   {
+      m_key_signature = m_note_sets.front().key_signature;
+      m_freeplay_accidental.reset();
+      m_ghost_notes.clear();
+      m_matched_notes.clear();
+      {
+         std::lock_guard lock{m_mutex};
+         m_current_notes.clear();
+      }
+      m_feedback = Feedback::NONE;
+      m_display_note = false;
+      m_correct_sequential_guesses = 0;
+      m_set_name.setString(m_note_sets.front().name);
+      ui::placeCentered(m_set_name, m_view_size.x / 2.f, 10.f);
+      m_set_detail.setString(m_note_sets.front().detail);
+      ui::placeCentered(m_set_detail, m_view_size.x / 2.f, 32.f);
+      m_hint.setString("Play any note to see it on the staff");
+      ui::placeCentered(m_hint, m_view_size.x / 2.f, 466.f);
+      return;
+   }
+
+   m_key_signature.reset();
+   m_freeplay_accidental.reset();
    const bool has_chords =
       not m_note_sets.empty() and not m_note_sets.front().chords.empty();
    m_hint.setString(
       has_chords ? "Play the chord shown on the staff"
                  : "Play the note shown on the staff");
+   ui::placeCentered(m_hint, m_view_size.x / 2.f, 466.f);
    setRandomNote();
 }
 
@@ -196,6 +236,43 @@ void Staff::setCorrectFeedback()
    m_feedback_clock.restart();
 }
 
+void Staff::setFreeplayNote(const std::vector<NoteOctave>& detected_notes)
+{
+   if (detected_notes.empty())
+   {
+      return;
+   }
+
+   const auto highest = std::ranges::max_element(
+      detected_notes,
+      [](const NoteOctave& left, const NoteOctave& right) {
+         return noteOctaveIndex(left) < noteOctaveIndex(right);
+      });
+   const NoteOctave detected = *highest;
+   NoteOctave displayed = detected;
+   if (m_key_signature.has_value())
+   {
+      const SpelledNote spelled = spellNoteInKey(detected, *m_key_signature);
+      displayed = spelled.note;
+      m_freeplay_accidental = spelled.accidental;
+   }
+   else
+   {
+      const NoteModifier modifier = getModifier(detected.note);
+      m_freeplay_accidental =
+         modifier == NoteModifier::NATURAL ? std::nullopt : std::optional{modifier};
+   }
+
+   {
+      std::lock_guard lock{m_mutex};
+      m_current_notes = {displayed};
+   }
+   m_ghost_notes.clear();
+   m_matched_notes.clear();
+   m_display_note = true;
+   setCorrectFeedback();
+}
+
 void Staff::setIncorrectFeedback(const std::vector<NoteOctave>& detected_notes)
 {
    m_matched_notes.clear();
@@ -234,6 +311,11 @@ void Staff::setIncorrectFeedback(const std::vector<NoteOctave>& detected_notes)
 
 void Staff::guessNotes(const std::vector<NoteOctave>& detected_notes)
 {
+   if (m_freeplay)
+   {
+      return;
+   }
+
    std::vector<int> target_indices;
    for (const NoteOctave& note : m_current_notes)
    {
@@ -298,13 +380,23 @@ void Staff::update()
    }
    for (const std::vector<NoteOctave>& detected_notes : pending)
    {
-      guessNotes(detected_notes);
+      if (m_freeplay)
+      {
+         setFreeplayNote(detected_notes);
+      }
+      else
+      {
+         guessNotes(detected_notes);
+      }
    }
 }
 
 void Staff::cheat()
 {
-   guessNotes(m_current_notes);
+   if (not m_freeplay)
+   {
+      guessNotes(m_current_notes);
+   }
 }
 
 std::vector<NoteOctave> Staff::targetNotes() const
@@ -361,6 +453,18 @@ std::vector<float> Staff::noteOffsets(const std::vector<NoteOctave>& notes) cons
    return offsets;
 }
 
+float Staff::freeplayNoteOffset() const
+{
+   if (not m_freeplay)
+   {
+      return 0.f;
+   }
+   const std::size_t key_sig_count =
+      m_key_signature.has_value() ? m_key_signature->positions.size() : 0;
+   return FREEPLAY_NOTE_BASE_OFFSET
+      + (static_cast<float>(key_sig_count) * KEY_SIGNATURE_SPACING);
+}
+
 sf::Vector2f Staff::notePosition(NoteOctave note, float x_offset) const
 {
    const int staff_position = mapNoteToStaffIndex(note);
@@ -375,7 +479,8 @@ void Staff::drawNote(
    sf::RenderTarget& target,
    NoteOctave note,
    sf::Color color,
-   float x_offset) const
+   float x_offset,
+   std::optional<NoteModifier> accidental) const
 {
    const sf::Vector2f position = notePosition(note, x_offset);
    sf::Text glyph = m_note;
@@ -383,7 +488,12 @@ void Staff::drawNote(
    glyph.setFillColor(color);
    target.draw(glyph);
 
-   switch (getModifier(note.note))
+   if (not accidental.has_value())
+   {
+      return;
+   }
+
+   switch (*accidental)
    {
    case NoteModifier::FLAT:
    {
@@ -391,7 +501,7 @@ void Staff::drawNote(
       modifier.setString(sf::String{glyphs::FLAT});
       modifier.setPosition({
          position.x + (m_height * 0.15f),
-         position.y + (m_height * 0.25f),
+         position.y + (m_height * 0.32f),
       });
       modifier.setFillColor(color);
       target.draw(modifier);
@@ -410,7 +520,17 @@ void Staff::drawNote(
       break;
    }
    case NoteModifier::NATURAL:
+   {
+      sf::Text modifier = m_modifier;
+      modifier.setString(sf::String{glyphs::NATURAL});
+      modifier.setPosition({
+         position.x + (m_height * 0.15f),
+         position.y + (m_height * 0.32f),
+      });
+      modifier.setFillColor(color);
+      target.draw(modifier);
       break;
+   }
    }
 }
 
@@ -430,12 +550,13 @@ void Staff::drawGlow(
       {3.f, 76},
    }};
 
+   const float base_offset = freeplayNoteOffset();
    const std::vector<float> offsets = noteOffsets(notes);
    for (std::size_t i = 0; i < notes.size(); ++i)
    {
       const NoteOctave& note = notes.at(i);
       sf::Text glow = m_note;
-      glow.setPosition(notePosition(note, offsets.at(i)));
+      glow.setPosition(notePosition(note, offsets.at(i) + base_offset));
       glow.setFillColor(sf::Color::Transparent);
       for (const GlowPass& pass : GLOW_PASSES)
       {
@@ -489,7 +610,11 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    const std::vector<float> offsets = noteOffsets(m_ghost_notes);
    for (std::size_t i = 0; i < m_ghost_notes.size(); ++i)
    {
-      drawNote(m_ghost_texture, m_ghost_notes.at(i), ghost_color, offsets.at(i));
+      const NoteOctave& ghost = m_ghost_notes.at(i);
+      const NoteModifier modifier = getModifier(ghost.note);
+      const std::optional<NoteModifier> accidental =
+         modifier == NoteModifier::NATURAL ? std::nullopt : std::optional{modifier};
+      drawNote(m_ghost_texture, ghost, ghost_color, offsets.at(i), accidental);
    }
    m_ghost_texture.display();
 
@@ -500,11 +625,38 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    target.draw(ghost_sprite);
 }
 
+void Staff::drawKeySignature(sf::RenderTarget& target) const
+{
+   if (not m_key_signature.has_value() or m_key_signature->positions.empty())
+   {
+      return;
+   }
+
+   const bool is_sharp = m_key_signature->accidental == NoteModifier::SHARP;
+   const char32_t glyph = is_sharp ? glyphs::SHARP : glyphs::FLAT;
+   const float y_adjust = m_height * 0.32f;
+   const sf::Color key_color = m_lines.getFillColor();
+
+   for (std::size_t i = 0; i < m_key_signature->positions.size(); ++i)
+   {
+      const NoteOctave& pos_note = m_key_signature->positions.at(i);
+      sf::Text modifier = m_modifier;
+      modifier.setString(sf::String{glyph});
+      modifier.setFillColor(key_color);
+      const float x = KEY_SIGNATURE_START_X
+         + (static_cast<float>(i) * KEY_SIGNATURE_SPACING);
+      const float y = notePosition(pos_note, 0.f).y + y_adjust;
+      modifier.setPosition({x, y});
+      target.draw(modifier);
+   }
+}
+
 void Staff::drawLedgerLines(
    sf::RenderTarget& target,
    int min_staff_position,
    int max_staff_position,
-   std::uint8_t alpha) const
+   std::uint8_t alpha,
+   float x_offset) const
 {
    // Keep the original ledger-line visibility rules. For very low/high notes,
    // both a single and a triple ledger glyph are drawn at the shared position.
@@ -517,16 +669,23 @@ void Staff::drawLedgerLines(
    const bool up_1 = not up_2 and max_staff_position >= 17;
 
    const auto draw = [&](const sf::Text& ledger) {
-      if (alpha == 255)
+      if (alpha == 255 and x_offset == 0.f)
       {
          target.draw(ledger);
          return;
       }
-      sf::Text faded = ledger;
-      sf::Color color = faded.getFillColor();
-      color.a = alpha;
-      faded.setFillColor(color);
-      target.draw(faded);
+      sf::Text adjusted = ledger;
+      if (x_offset != 0.f)
+      {
+         adjusted.move({x_offset, 0.f});
+      }
+      if (alpha != 255)
+      {
+         sf::Color color = adjusted.getFillColor();
+         color.a = alpha;
+         adjusted.setFillColor(color);
+      }
+      target.draw(adjusted);
    };
 
    if (down_1)
@@ -586,6 +745,10 @@ void Staff::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) const
    target.draw(m_hint_secondary);
    target.draw(m_cleff);
    target.draw(m_lines);
+   if (m_freeplay)
+   {
+      drawKeySignature(target);
+   }
    if (m_display_note and not m_current_notes.empty())
    {
       int min_position = mapNoteToStaffIndex(m_current_notes.front());
@@ -596,16 +759,32 @@ void Staff::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) const
          min_position = std::min(min_position, position);
          max_position = std::max(max_position, position);
       }
-      drawLedgerLines(target, min_position, max_position);
+      const float base_offset = freeplayNoteOffset();
+      drawLedgerLines(target, min_position, max_position, 255, base_offset);
       drawFeedback(target, feedbackIntensity());
       const std::vector<float> offsets = noteOffsets(m_current_notes);
       for (std::size_t i = 0; i < m_current_notes.size(); ++i)
       {
+         const NoteOctave& note = m_current_notes.at(i);
+         std::optional<NoteModifier> accidental;
+         if (m_freeplay)
+         {
+            accidental = m_freeplay_accidental;
+         }
+         else
+         {
+            const NoteModifier modifier = getModifier(note.note);
+            if (modifier != NoteModifier::NATURAL)
+            {
+               accidental = modifier;
+            }
+         }
          drawNote(
             target,
-            m_current_notes.at(i),
+            note,
             sf::Color{255, 215, 90},
-            offsets.at(i));
+            offsets.at(i) + base_offset,
+            accidental);
       }
    }
 }

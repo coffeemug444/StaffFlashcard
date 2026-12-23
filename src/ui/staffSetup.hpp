@@ -39,7 +39,8 @@ private:
       SCALES = 0,
       POSITIONS = 1,
       STRINGS = 2,
-      TRIADS = 3
+      TRIADS = 3,
+      FREEPLAY = 4
    };
 
    // Uses the 'sharps' and 'flats' checkboxes to filter out raised or lowered notes.
@@ -53,6 +54,7 @@ private:
    void refreshSelectionState();
    void useSelected();
    void useSelectedScales();
+   void useSelectedFreeplay();
    void useSelectedStrings();
    void useSelectedPositions();
    void useSelectedTriads();
@@ -96,5 +98,5 @@ private:
    // Non-owning pointers for uniform event dispatch and drawing. The widget
    // containers are only populated in the constructor, so pointers stay valid.
    std::vector<Clickable*> m_common_widgets;
-   std::array<std::vector<Clickable*>, 4> m_mode_widgets;
+   std::array<std::vector<Clickable*>, 5> m_mode_widgets;
 };
