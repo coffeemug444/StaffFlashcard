@@ -83,6 +83,7 @@ add_executable(StaffFlashcard
     src/ui/buttonGroup.cpp
     src/ui/clickable.cpp
     src/ui/fretboardView.cpp
+    src/ui/homeScreen.cpp
     src/ui/practiceScreen.cpp
     src/ui/progressScreen.cpp
     src/ui/reactingNotes.cpp

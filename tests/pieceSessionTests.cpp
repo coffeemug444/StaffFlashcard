@@ -172,7 +172,7 @@ TEST_CASE("the channel reports an attack once, and only for the current target")
 TEST_CASE("the chosen piece is saved with the selection")
 {
    PracticeSelection selection;
-   selection.mode = PracticeMode::PIECE;
+   setMode(selection, PracticeMode::PIECE);
    CHECK(selectionCount(selection) == 0);
    selection.piece = "Lagrima - Tarrega.musicxml";
    CHECK(selectionCount(selection) == 1);
@@ -182,4 +182,30 @@ TEST_CASE("the chosen piece is saved with the selection")
    std::stringstream file;
    writeSelection(file, selection);
    CHECK(readSelection(file) == selection);
+}
+
+TEST_CASE("each section remembers its last mode")
+{
+   PracticeSelection selection;
+   CHECK(selection.last_modes == std::array{PracticeMode::SCALES, PracticeMode::PIECE});
+   setMode(selection, PracticeMode::FREEPLAY);
+   setMode(selection, PracticeMode::CHORDS);
+   CHECK(selection.mode == PracticeMode::CHORDS);
+   CHECK(selection.last_modes == std::array{PracticeMode::CHORDS, PracticeMode::FREEPLAY});
+
+   std::stringstream file;
+   writeSelection(file, selection);
+   CHECK(readSelection(file) == selection);
+
+   // Every mode is offered in exactly one section.
+   std::size_t offered = 0;
+   for (const PracticeSection section : {PracticeSection::DRILL, PracticeSection::PLAY})
+   {
+      for (const PracticeMode mode : modesIn(section))
+      {
+         CHECK(sectionOf(mode) == section);
+         ++offered;
+      }
+   }
+   CHECK(offered == PRACTICE_MODE_COUNT);
 }

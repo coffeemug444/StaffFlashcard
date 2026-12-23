@@ -10,6 +10,7 @@
 #include <array>
 #include <chrono>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <expected>
@@ -42,9 +43,7 @@ constexpr std::chrono::seconds HISTORY_SAVE_INTERVAL{30};
 constexpr const char* WINDOW_TITLE = "Staff flashcard";
 constexpr int MAX_WINDOW_COORDINATE = 16384;
 
-constexpr sf::Vector2f THEME_BUTTON_SIZE{96.f, 34.f};
-constexpr sf::Vector2f THEME_BUTTON_POSITION{
-   ui::CANVAS_SIZE.x - ui::CANVAS_MARGIN - THEME_BUTTON_SIZE.x, 30.f};
+constexpr float SCROLL_ROWS_PER_NOTCH = 1.f;
 
 // Writes a new file and then puts it in the place of the old one, so that a
 // crash while writing cannot damage what was saved before. Failing to save is
@@ -216,13 +215,19 @@ App::App()
         sf::Style::Default,
         stateFor(m_settings),
         contextSettings()}
-   , m_theme_button{"Theme", [this] { toggleTheme(); }, THEME_BUTTON_SIZE}
    , m_history{loadHistory()}
    , m_session{std::random_device{}(), m_history}
    , m_audio_processor{m_channel}
    , m_audio_setup{
         [this](const std::string& device) { pickDevice(device); },
-        [this] { showPracticeSetup(); }}
+        [this] { showHome(); }}
+   , m_home_screen{{
+        .open_section = [this](PracticeSection section) { openSection(section); },
+        .open_tuner = [this] { showTuner(); },
+        .open_progress = [this] { showProgress(); },
+        .open_audio_setup = [this] { showAudioSetup(); },
+        .toggle_theme = [this] { toggleTheme(); },
+     }}
    , m_staff_setup{
         loadSelection(),
         m_settings.practice,
@@ -231,9 +236,7 @@ App::App()
               startExercise(std::move(exercise), std::move(name));
            },
            .load_piece = loadPiece,
-           .back = [this] { showAudioSetup(); },
-           .open_tuner = [this] { showTuner(); },
-           .open_progress = [this] { showProgress(); },
+           .back = [this] { showHome(); },
            .selection_changed = saveSelection,
            .options_changed =
               [this](const PracticeOptions& options) {
@@ -244,12 +247,11 @@ App::App()
    , m_practice_screen{m_session}
    , m_summary_screen{
         [this] { restartExercise(); }, [this] { showPracticeSetup(); }}
-   , m_tuner_screen{[this] { showPracticeSetup(); }}
-   , m_progress_screen{[this] { showPracticeSetup(); }}
+   , m_tuner_screen{[this] { leaveTool(); }}
+   , m_progress_screen{[this] { leaveTool(); }}
 {
    theme::set(m_settings.theme);
    setUpWindow();
-   m_theme_button.setPosition(THEME_BUTTON_POSITION);
 
    m_staff_setup.setPieces(listPieces());
    m_audio_setup.setDevices(AudioProcessor::getAvailableDevices());
@@ -356,6 +358,15 @@ void App::pollEvents()
       {
          handleKeyPressed(*key);
       }
+      else if (const auto* wheel = event->getIf<sf::Event::MouseWheelScrolled>();
+               wheel != nullptr and m_stage == Stage::PRACTICE_SETUP
+               and wheel->wheel == sf::Mouse::Wheel::Vertical)
+      {
+         m_staff_setup.scrollPieces(
+            -static_cast<int>(std::round(wheel->delta * SCROLL_ROWS_PER_NOTCH)));
+         // The buttons under the mouse are new ones.
+         m_staff_setup.mouseMoved(m_window.mapPixelToCoords(wheel->position));
+      }
       else if (const auto* moved = event->getIf<sf::Event::MouseMoved>())
       {
          sendToWidgets(&Interactive::mouseMoved, moved->position);
@@ -376,13 +387,13 @@ void App::pollEvents()
 void App::sendToWidgets(void (Interactive::*handler)(sf::Vector2f), sf::Vector2i pixel)
 {
    const sf::Vector2f pos = m_window.mapPixelToCoords(pixel);
-   (m_theme_button.*handler)(pos);
    (currentScreen().*handler)(pos);
 }
 
 void App::handleKeyPressed(const sf::Event::KeyPressed& event)
 {
-   if (m_stage == Stage::PRACTICE_SETUP and handleSetupKey(event.code))
+   if ((m_stage == Stage::PRACTICE_SETUP or m_stage == Stage::HOME)
+       and handleSetupKey(event.code))
    {
       return;
    }
@@ -404,7 +415,11 @@ void App::handleKeyPressed(const sf::Event::KeyPressed& event)
       }
       else if (m_stage == Stage::AUDIO_SETUP and m_audio_setup.isListening())
       {
-         showPracticeSetup();
+         showHome();
+      }
+      else if (m_stage == Stage::HOME)
+      {
+         showPracticeSetup(); // the section that was used last
       }
       else if (m_stage == Stage::PRACTICE_SETUP)
       {
@@ -420,14 +435,17 @@ void App::handleKeyPressed(const sf::Event::KeyPressed& event)
       {
          finishExercise();
       }
-      else if (m_stage == Stage::SUMMARY or m_stage == Stage::TUNER
-               or m_stage == Stage::PROGRESS)
+      else if (m_stage == Stage::SUMMARY)
       {
          showPracticeSetup();
       }
+      else if (m_stage == Stage::TUNER or m_stage == Stage::PROGRESS)
+      {
+         leaveTool();
+      }
       else if (m_stage == Stage::PRACTICE_SETUP)
       {
-         showAudioSetup();
+         showHome();
       }
       break;
    default:
@@ -438,25 +456,50 @@ void App::handleKeyPressed(const sf::Event::KeyPressed& event)
 bool App::handleSetupKey(sf::Keyboard::Key key)
 {
    using Key = sf::Keyboard::Key;
-   constexpr std::array NUMBER_KEYS = {
-      Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7};
+   constexpr std::array NUMBER_KEYS = {Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5};
    constexpr std::array NUMPAD_KEYS = {
-      Key::Numpad1, Key::Numpad2, Key::Numpad3, Key::Numpad4, Key::Numpad5, Key::Numpad6,
-      Key::Numpad7};
+      Key::Numpad1, Key::Numpad2, Key::Numpad3, Key::Numpad4, Key::Numpad5};
+   const bool home = m_stage == Stage::HOME;
    for (const auto& keys : {NUMBER_KEYS, NUMPAD_KEYS})
    {
       if (const auto it = std::ranges::find(keys, key); it != keys.end())
       {
-         m_staff_setup.selectMode(static_cast<std::size_t>(it - keys.begin()));
+         const auto number = static_cast<std::size_t>(it - keys.begin());
+         if (not home)
+         {
+            m_staff_setup.selectTab(number);
+         }
+         else if (number < PRACTICE_SECTION_COUNT)
+         {
+            openSection(static_cast<PracticeSection>(number));
+         }
          return true;
       }
    }
    switch (key)
    {
-   case Key::Left: m_staff_setup.stepMode(-1); return true;
-   case Key::Right: m_staff_setup.stepMode(1); return true;
    case Key::T: showTuner(); return true;
    case Key::P: showProgress(); return true;
+   case Key::F1:
+      if (home)
+      {
+         m_home_screen.toggleKeys();
+      }
+      return home;
+   case Key::Left:
+   case Key::Right:
+      if (not home)
+      {
+         m_staff_setup.stepTab(key == Key::Left ? -1 : 1);
+      }
+      return not home;
+   case Key::Up:
+   case Key::Down:
+      if (not home)
+      {
+         m_staff_setup.scrollPieces(key == Key::Up ? -1 : 1);
+      }
+      return not home;
    default: return false;
    }
 }
@@ -473,7 +516,6 @@ void App::drawStage(sf::RenderTarget& target)
    target.clear(theme::current().background);
    target.setView(ui::canvasView(target.getSize()));
    target.draw(currentScreen());
-   target.draw(m_theme_button);
 }
 
 void App::beginTransition()
@@ -571,6 +613,30 @@ void App::showAudioSetup()
    switchStage(Stage::AUDIO_SETUP);
 }
 
+void App::showHome()
+{
+   m_audio_processor.stop();
+   switchStage(Stage::HOME);
+}
+
+void App::openSection(PracticeSection section)
+{
+   m_staff_setup.showSection(section);
+   showPracticeSetup();
+}
+
+void App::leaveTool()
+{
+   if (m_tool_opened_from == Stage::HOME)
+   {
+      showHome();
+   }
+   else
+   {
+      showPracticeSetup();
+   }
+}
+
 void App::showPracticeSetup()
 {
    m_audio_processor.stop();
@@ -599,6 +665,7 @@ void App::startExercise(Exercise exercise, std::string name)
 
 void App::showTuner()
 {
+   m_tool_opened_from = m_stage;
    m_channel.setTuning(true);
    if (listen())
    {
@@ -609,6 +676,7 @@ void App::showTuner()
 
 void App::showProgress()
 {
+   m_tool_opened_from = m_stage;
    beginTransition(); // before the screen changes
    m_progress_screen.show(summariseProgress(m_history));
    m_stage = Stage::PROGRESS;
@@ -716,6 +784,7 @@ Interactive& App::currentScreen()
    switch (m_stage)
    {
    case Stage::AUDIO_SETUP: return m_audio_setup;
+   case Stage::HOME: return m_home_screen;
    case Stage::PRACTICE_SETUP: return m_staff_setup;
    case Stage::RUNNING: return m_practice_screen;
    case Stage::SUMMARY: return m_summary_screen;

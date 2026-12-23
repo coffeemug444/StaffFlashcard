@@ -15,7 +15,8 @@
 #include <string>
 #include <vector>
 
-// The screen for choosing what to practise.
+// The screen for choosing what to practise, within one section: the drills, or
+// the exercises to play freely.
 class StaffSetup : public Interactive
 {
 public:
@@ -27,8 +28,6 @@ public:
       // played.
       std::function<std::expected<Piece, std::string>(const std::string&)> load_piece;
       std::function<void()> back;
-      std::function<void()> open_tuner;
-      std::function<void()> open_progress;
       std::function<void(const PracticeSelection&)> selection_changed;
       std::function<void(const PracticeOptions&)> options_changed;
    };
@@ -48,12 +47,19 @@ public:
    // list, so it must not be called from a callback of this screen.
    void setPieces(std::vector<std::string> files);
 
+   // Shows the section, with the mode that was last used in it.
+   void showSection(PracticeSection section);
+   PracticeSection section() const { return sectionOf(m_selection.mode); }
+
    // Starts with the current selection if it is complete.
    void activate();
-   // Shows the page of the mode with this index, if there is one.
-   void selectMode(std::size_t mode);
+   // Shows the page of the tab with this index, if the section has one.
+   void selectTab(std::size_t tab);
    // Shows the page a number of tabs to the right, or to the left if negative.
-   void stepMode(int steps);
+   void stepTab(int steps);
+   // Moves the list of pieces down by a number of rows, or up if negative.
+   // Like setPieces(), not to be called from a callback of this screen.
+   void scrollPieces(int rows);
 
    void mouseMoved(sf::Vector2f pos) override;
    void mouseDown(sf::Vector2f pos) override;
@@ -76,6 +82,12 @@ private:
    // anything.
    std::optional<std::string> pieceStatus() const;
    const Page& currentPage() const;
+   const ButtonGroup& tabs() const;
+   ButtonGroup& tabs();
+   void changeMode(PracticeMode mode);
+   // Replaces the piece buttons by those of the rows in view.
+   void listPieces();
+   std::size_t firstListedPiece() const;
    // Calls a member function on every visible widget.
    void forEachWidget(void (Interactive::*handler)(sf::Vector2f), sf::Vector2f pos);
 
@@ -83,7 +95,8 @@ private:
    PracticeSelection m_selection;
    PracticeOptions m_options;
 
-   ButtonGroup m_mode_tabs;
+   ButtonGroup m_drill_tabs;
+   ButtonGroup m_play_tabs;
    ButtonGroup m_roots;
    ButtonGroup m_scales;
    ButtonGroup m_positions;
@@ -92,8 +105,9 @@ private:
    ButtonGroup m_chord_positions;
    ButtonGroup m_intervals;
    ButtonGroup m_interval_positions;
-   std::vector<std::string> m_piece_files; // all of them; the first ones are listed
-   ButtonGroup m_pieces;
+   std::vector<std::string> m_piece_files;
+   int m_piece_scroll{0}; // the first row of pieces in view
+   ButtonGroup m_pieces; // the pieces in view
    std::string m_piece_error; // why the chosen piece could not be started
    Checkbox m_sharps;
    Checkbox m_flats;
@@ -104,8 +118,6 @@ private:
    Checkbox m_read_ahead;
    Button m_back_button;
    Button m_start_button;
-   Button m_tuner_button;
-   Button m_progress_button;
 
    ui::Label m_title;
    ui::Label m_subtitle;
@@ -116,11 +128,10 @@ private:
    ui::Label m_chord_quality_label;
    ui::Label m_chord_position_label;
    ui::Label m_interval_label;
-   ui::Label m_piece_label;
+   ui::Label m_piece_range; // which of the pieces are in view
    ui::Label m_accidentals_label;
-   ui::Label m_hint;
+   // What to pick, or what the selection includes.
    ui::Label m_status;
-   ui::Label m_keys;
 
    // Non-owning pointers to the members above, indexed by PracticeMode.
    std::array<Page, PRACTICE_MODE_COUNT> m_pages;

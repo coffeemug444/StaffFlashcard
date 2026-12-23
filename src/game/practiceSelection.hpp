@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -25,6 +26,19 @@ enum class PracticeMode : std::uint8_t
    PIECE = 6
 };
 inline constexpr std::size_t PRACTICE_MODE_COUNT = 7;
+
+// The exercises are offered in two groups: drills ask for random notes or
+// chords, and the others are played freely or from start to end.
+enum class PracticeSection : std::uint8_t
+{
+   DRILL = 0,
+   PLAY = 1
+};
+inline constexpr std::size_t PRACTICE_SECTION_COUNT = 2;
+
+PracticeSection sectionOf(PracticeMode mode);
+// The modes of a section, in the order they are offered.
+std::span<const PracticeMode> modesIn(PracticeSection section);
 
 struct ScaleSpec
 {
@@ -52,6 +66,10 @@ inline constexpr std::array<ScaleSpec, 11> SCALES = {{
 struct PracticeSelection
 {
    PracticeMode mode{PracticeMode::SCALES};
+   // The mode last used in each section, indexed by PracticeSection. Change
+   // the mode with setMode() to keep this up to date.
+   std::array<PracticeMode, PRACTICE_SECTION_COUNT> last_modes{
+      PracticeMode::SCALES, PracticeMode::PIECE};
 
    // Scales and freeplay. Indices into ROOT_NOTES and SCALES.
    std::optional<std::size_t> root;
@@ -75,6 +93,8 @@ struct PracticeSelection
 
    bool operator==(const PracticeSelection&) const = default;
 };
+
+void setMode(PracticeSelection& selection, PracticeMode mode);
 
 // Whether the chord quality has few enough notes for the selected strings.
 bool isQualityAvailable(const PracticeSelection& selection, std::size_t quality);

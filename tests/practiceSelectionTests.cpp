@@ -26,10 +26,13 @@ std::string serialise(const PracticeSelection& selection)
 
 TEST_CASE("the saved selection format is stable")
 {
-   const std::string saved =
+   // Files from before the sections had no last line.
+   const std::string old =
       "mode 3\nroots 2\nscales 1\npositions 0 7\nstrings\nqualities 0 2\n"
       "chord_positions 0 8\nsharps 0\nflats 1\ntop_three 1\nintervals 2 11\n"
       "interval_positions 4\n";
+   const std::string saved = old + "last_modes 3 6\n";
+   CHECK(parse(old) == parse(saved));
    const PracticeSelection selection = parse(saved);
    CHECK(selection.mode == PracticeMode::CHORDS);
    CHECK(selection.root == 2);

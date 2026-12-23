@@ -6,6 +6,7 @@
 #include "game/practiceSession.hpp"
 #include "game/settings.hpp"
 #include "ui/audioSetup.hpp"
+#include "ui/homeScreen.hpp"
 #include "ui/practiceScreen.hpp"
 #include "ui/progressScreen.hpp"
 #include "ui/staffSetup.hpp"
@@ -20,8 +21,9 @@
 #include <optional>
 #include <string>
 
-// Owns the window and switches between the audio setup, the practice setup, the
-// running practice session, its summary, and the tuner.
+// Owns the window and switches between the audio setup, the home screen, the
+// practice setup, the running practice session, its summary, the tuner and the
+// progress screen.
 class App
 {
 public:
@@ -35,6 +37,7 @@ private:
    enum class Stage : std::uint8_t
    {
       AUDIO_SETUP,
+      HOME,
       PRACTICE_SETUP,
       RUNNING,
       SUMMARY,
@@ -46,7 +49,8 @@ private:
    // Calls a mouse handler of everything on screen.
    void sendToWidgets(void (Interactive::*handler)(sf::Vector2f), sf::Vector2i pixel);
    void handleKeyPressed(const sf::Event::KeyPressed& event);
-   // Keys that only work on the practice setup. Returns whether it was one.
+   // Keys that only work on the home screen or the practice setup. Returns
+   // whether it was one.
    bool handleSetupKey(sf::Keyboard::Key key);
    // Remembers the window and the history, and closes.
    void close();
@@ -58,7 +62,11 @@ private:
    void pickDevice(const std::string& device);
 
    void showAudioSetup();
+   void showHome();
    void showPracticeSetup();
+   void openSection(PracticeSection section);
+   // Back to the screen the tuner or the progress screen was opened from.
+   void leaveTool();
    // The name identifies the exercise in the list of best scores.
    void startExercise(Exercise exercise, std::string name);
    void restartExercise();
@@ -93,10 +101,10 @@ private:
 
    Settings m_settings;
    sf::RenderWindow m_window;
-   Button m_theme_button;
    sf::RenderTexture m_previous_frame;
    std::optional<Clock::time_point> m_transition_start;
    Stage m_stage{Stage::AUDIO_SETUP};
+   Stage m_tool_opened_from{Stage::HOME};
 
    PracticeHistory m_history;
    PracticeSession m_session; // uses m_history
@@ -106,6 +114,7 @@ private:
    Clock::time_point m_last_history_save;
 
    AudioSetup m_audio_setup;
+   HomeScreen m_home_screen;
    StaffSetup m_staff_setup;
    PracticeScreen m_practice_screen; // uses m_session
    SummaryScreen m_summary_screen;

@@ -226,6 +226,32 @@ void writeChoice(std::ostream& out, std::string_view key, std::optional<std::siz
 
 } // namespace
 
+PracticeSection sectionOf(PracticeMode mode)
+{
+   return mode == PracticeMode::PIECE or mode == PracticeMode::FREEPLAY
+      ? PracticeSection::PLAY
+      : PracticeSection::DRILL;
+}
+
+std::span<const PracticeMode> modesIn(PracticeSection section)
+{
+   static constexpr std::array DRILLS = {
+      PracticeMode::SCALES, PracticeMode::POSITIONS, PracticeMode::STRINGS,
+      PracticeMode::CHORDS, PracticeMode::INTERVALS};
+   static constexpr std::array PLAY = {PracticeMode::PIECE, PracticeMode::FREEPLAY};
+   if (section == PracticeSection::DRILL)
+   {
+      return DRILLS;
+   }
+   return PLAY;
+}
+
+void setMode(PracticeSelection& selection, PracticeMode mode)
+{
+   selection.mode = mode;
+   selection.last_modes.at(static_cast<std::size_t>(sectionOf(mode))) = mode;
+}
+
 bool isQualityAvailable(const PracticeSelection& selection, std::size_t quality)
 {
    const auto qualities = allChordQualities();
@@ -349,7 +375,18 @@ PracticeSelection readSelection(std::istream& in)
          readChoice(line, PRACTICE_MODE_COUNT, mode);
          if (mode.has_value())
          {
-            selection.mode = static_cast<PracticeMode>(*mode);
+            setMode(selection, static_cast<PracticeMode>(*mode));
+         }
+      }
+      else if (key == "last_modes")
+      {
+         for (std::size_t value = 0; line >> value;)
+         {
+            if (value < PRACTICE_MODE_COUNT)
+            {
+               const auto mode = static_cast<PracticeMode>(value);
+               selection.last_modes.at(static_cast<std::size_t>(sectionOf(mode))) = mode;
+            }
          }
       }
       else if (key == "roots") { readChoice(line, ROOT_NOTES.size(), selection.root); }
@@ -387,6 +424,12 @@ void writeSelection(std::ostream& out, const PracticeSelection& selection)
    out << "top_three " << selection.top_three_strings << '\n';
    writeFlags(out, "intervals", selection.intervals);
    writeFlags(out, "interval_positions", selection.interval_positions);
+   out << "last_modes";
+   for (const PracticeMode mode : selection.last_modes)
+   {
+      out << ' ' << static_cast<int>(mode);
+   }
+   out << '\n';
    if (not selection.piece.empty() and not selection.piece.contains('\n'))
    {
       out << "piece " << selection.piece << '\n';

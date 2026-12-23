@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -49,60 +50,59 @@ constexpr float SPRINT_X = 470.f;
 constexpr float READ_AHEAD_X = 690.f;
 constexpr float TOOLTIP_GAP = 8.f;
 
-constexpr sf::Vector2f TUNER_BUTTON_SIZE{96.f, 34.f};
-constexpr sf::Vector2f TUNER_BUTTON_POSITION{720.f, 30.f}; // beside the theme button
-constexpr sf::Vector2f PROGRESS_BUTTON_POSITION{616.f, 30.f};
-
-constexpr float HINT_TOP = 508.f;
 constexpr float FOOTER_TOP = 564.f;
 constexpr float BACK_BUTTON_WIDTH = 120.f;
 constexpr float START_BUTTON_WIDTH = 200.f;
 constexpr float STATUS_X = PANEL_LEFT + BACK_BUTTON_WIDTH + 20.f;
-
-constexpr float KEYS_TOP = 616.f;
 
 constexpr float TAB_GAP = 10.f;
 
 struct ModeSpec
 {
    std::string_view label;
-   std::string_view hint;
-   std::string_view incomplete; // status while nothing can be started
+   std::string_view hint; // what to pick, shown while nothing can be started
 };
 
 // Indexed by PracticeMode.
 constexpr std::array<ModeSpec, PRACTICE_MODE_COUNT> MODES = {{
-   {"Scales",
-    "Pick one root and one scale type.",
-    "Pick a root and a scale to start."},
-   {"Positions",
-    "Positions cover four frets each; accidentals are optional.",
-    "Pick at least one position to start."},
-   {"Strings",
-    "Standard tuning, low E to high e; accidentals are optional.",
-    "Pick at least one string to start."},
-   {"Chords",
-    "All roots and strings are included. Pick chord quality and positions.",
-    "Pick quality and position(s)."},
-   {"Freeplay",
-    "Pick a key/scale; notes outside it will show accidentals.",
-    "Pick a root and a scale to start."},
-   {"Intervals",
-    "Two notes at once, from every root. Pick intervals and positions.",
-    "Pick interval(s) and position(s)."},
-   {"Pieces",
-    "MusicXML files (.musicxml or .xml) for guitar, from the pieces folder next to the program.",
-    "Pick a piece to start."},
+   {"Scales", "Pick one root and one scale."},
+   {"Positions", "Pick the positions to be asked from; each covers four frets."},
+   {"Strings", "Pick the strings to be asked from, low E to high e."},
+   {"Chords", "Pick chord qualities and positions; every root is included."},
+   {"Freeplay", "Pick a key; notes outside it will show accidentals."},
+   {"Intervals", "Pick intervals and positions; every root is included."},
+   {"Pieces", "Pick a piece. They are MusicXML files in the pieces folder."},
 }};
 
-constexpr float TAB_COUNT = static_cast<float>(MODES.size());
-constexpr ButtonGroup::Layout TAB_LAYOUT{
-   .center_x = CENTER_X,
-   .top = 118.f,
-   .button_size = {(PANEL_WIDTH - ((TAB_COUNT - 1.f) * TAB_GAP)) / TAB_COUNT, 44.f},
-   .gap = TAB_GAP,
-   .columns = MODES.size(),
+struct SectionSpec
+{
+   std::string_view title;
+   std::string_view subtitle;
 };
+
+// Indexed by PracticeSection.
+constexpr std::array<SectionSpec, PRACTICE_SECTION_COUNT> SECTIONS = {{
+   {"Drill", "Pick what you want to be asked, then start when you're ready."},
+   {"Play", "Play a piece from its first note to its last, or play freely."},
+}};
+
+// As wide as fits the section with the most tabs.
+constexpr float TAB_WIDTH = (PANEL_WIDTH - (4.f * TAB_GAP)) / 5.f;
+
+// The tabs start at the left edge of the panel.
+ButtonGroup::Layout tabLayout(PracticeSection section)
+{
+   const std::size_t count = modesIn(section).size();
+   const float width = (static_cast<float>(count) * (TAB_WIDTH + TAB_GAP)) - TAB_GAP;
+   return {
+      .center_x = PANEL_LEFT + (width / 2.f),
+      .top = 118.f,
+      .button_size = {TAB_WIDTH, 44.f},
+      .gap = TAB_GAP,
+      .columns = count,
+   };
+}
+
 constexpr ButtonGroup::Layout ROOT_LAYOUT{
    .center_x = CENTER_X,
    .top = ROW_TOP,
@@ -145,16 +145,16 @@ constexpr ButtonGroup::Layout INTERVAL_LAYOUT{
    .gap = ui::BUTTON_GAP,
    .columns = 6,
 };
+constexpr std::size_t PIECE_COLUMNS = 2;
+constexpr int PIECE_ROWS = 6;
 constexpr ButtonGroup::Layout PIECE_LAYOUT{
    .center_x = CENTER_X,
-   .top = ROW_TOP,
-   .button_size = {268.f, 38.f},
-   .gap = ui::BUTTON_GAP,
-   .columns = 3,
+   .top = 200.f,
+   .button_size = {406.f, 34.f},
+   .gap = 6.f,
+   .columns = PIECE_COLUMNS,
 };
-// As many as fit above the options.
-constexpr std::size_t MAX_LISTED_PIECES = 12;
-constexpr std::size_t MAX_PIECE_LABEL_LENGTH = 28;
+constexpr std::size_t MAX_PIECE_LABEL_LENGTH = 38;
 constexpr ButtonGroup::Layout CHORD_POSITION_LAYOUT = [] {
    ButtonGroup::Layout layout = POSITION_LAYOUT;
    layout.top = CHORD_POSITION_TOP;
@@ -197,14 +197,21 @@ std::string pieceLabel(const std::string& file)
    return label;
 }
 
-std::vector<std::string> pieceLabels(const std::vector<std::string>& files)
+std::vector<std::string> tabLabels(PracticeSection section)
 {
    std::vector<std::string> labels;
-   for (const std::string& file : files | std::views::take(MAX_LISTED_PIECES))
+   for (const PracticeMode mode : modesIn(section))
    {
-      labels.push_back(pieceLabel(file));
+      labels.emplace_back(MODES.at(static_cast<std::size_t>(mode)).label);
    }
    return labels;
+}
+
+// The number of rows the list can be moved down by.
+int maxPieceScroll(std::size_t pieces)
+{
+   const int rows = static_cast<int>((pieces + PIECE_COLUMNS - 1) / PIECE_COLUMNS);
+   return std::max(rows - PIECE_ROWS, 0);
 }
 
 const ModeSpec& specFor(PracticeMode mode)
@@ -223,7 +230,7 @@ std::string statusText(const PracticeSelection& selection)
    const int count = selectionCount(selection);
    if (count == 0)
    {
-      return std::string{specFor(selection.mode).incomplete};
+      return std::string{specFor(selection.mode).hint};
    }
    switch (selection.mode)
    {
@@ -249,7 +256,14 @@ StaffSetup::StaffSetup(
    : m_callbacks{std::move(callbacks)}
    , m_selection{selection}
    , m_options{options}
-   , m_mode_tabs{labelsOf(MODES, &ModeSpec::label), TAB_LAYOUT, ButtonGroup::Choice::SINGLE}
+   , m_drill_tabs{
+        tabLabels(PracticeSection::DRILL),
+        tabLayout(PracticeSection::DRILL),
+        ButtonGroup::Choice::SINGLE}
+   , m_play_tabs{
+        tabLabels(PracticeSection::PLAY),
+        tabLayout(PracticeSection::PLAY),
+        ButtonGroup::Choice::SINGLE}
    , m_roots{labelsOf(ROOT_NOTES, noteName), ROOT_LAYOUT, ButtonGroup::Choice::SINGLE}
    , m_scales{labelsOf(SCALES, &ScaleSpec::label), SCALE_LAYOUT, ButtonGroup::Choice::SINGLE}
    , m_positions{labelsOf(FRET_POSITION_NAMES), POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
@@ -281,14 +295,8 @@ StaffSetup::StaffSetup(
         [this] { activate(); },
         {START_BUTTON_WIDTH, ui::BUTTON_HEIGHT},
         ui::ButtonStyle::PRIMARY}
-   , m_tuner_button{"Tuner", [this] { m_callbacks.open_tuner(); }, TUNER_BUTTON_SIZE}
-   , m_progress_button{
-        "Progress", [this] { m_callbacks.open_progress(); }, TUNER_BUTTON_SIZE}
-   , m_title{"Practice Setup", 30.f, &theme::Theme::text_primary, true}
-   , m_subtitle{
-        "Pick what you want to practise, then start when you're ready.",
-        16.f,
-        &theme::Theme::text_secondary}
+   , m_title{"", 30.f, &theme::Theme::text_primary, true}
+   , m_subtitle{"", 16.f, &theme::Theme::text_secondary}
    , m_root_label{makeSectionLabel("Root", LABEL_TOP)}
    , m_scale_label{makeSectionLabel("Scale", SCALE_LABEL_TOP)}
    , m_position_label{makeSectionLabel("Positions", LABEL_TOP)}
@@ -296,19 +304,10 @@ StaffSetup::StaffSetup(
    , m_chord_quality_label{makeSectionLabel("Chord quality", CHORD_QUALITY_LABEL_TOP)}
    , m_chord_position_label{makeSectionLabel("Positions", CHORD_POSITION_LABEL_TOP)}
    , m_interval_label{makeSectionLabel("Intervals", CHORD_QUALITY_LABEL_TOP)}
-   , m_piece_label{makeSectionLabel("Piece", LABEL_TOP)}
+   , m_piece_range{"", 15.f, &theme::Theme::text_muted}
    , m_accidentals_label{makeSectionLabel("Include accidentals", CHECKBOX_TOP)}
-   , m_hint{"", 15.f, &theme::Theme::text_muted}
    , m_status{"", 16.f, &theme::Theme::text_secondary}
-   , m_keys{
-        "Keys:  1-7 or arrows  exercise     Enter  start     T  tuner     P  progress     "
-        "L  light or dark     F11  fullscreen",
-        12.f,
-        &theme::Theme::text_muted}
 {
-   m_keys.placeCentered(CENTER_X, KEYS_TOP);
-   m_title.placeLeft(PANEL_LEFT, TITLE_TOP);
-   m_subtitle.placeLeft(PANEL_LEFT, SUBTITLE_TOP);
    m_accidentals_label.placeLeftMiddle(CONTENT_LEFT, CHECKBOX_CENTER_Y);
 
    m_sharps.setPosition({SHARPS_X, CHECKBOX_TOP});
@@ -316,10 +315,7 @@ StaffSetup::StaffSetup(
    m_top_three_strings.setPosition(TOP_THREE_POSITION);
    m_smart.setPosition({CONTENT_LEFT, OPTIONS_TOP});
    m_smart.setChecked(options.smart);
-   m_hint_option.setPosition({HINT_OPTION_X, OPTIONS_TOP});
    m_hint_option.setChecked(options.fretboard_hint);
-   m_tuner_button.setPosition(TUNER_BUTTON_POSITION);
-   m_progress_button.setPosition(PROGRESS_BUTTON_POSITION);
    m_sprint.setPosition({SPRINT_X, OPTIONS_TOP});
    m_sprint.setChecked(options.sprint);
    m_read_ahead.setPosition({READ_AHEAD_X, OPTIONS_TOP});
@@ -363,7 +359,7 @@ StaffSetup::StaffSetup(
    };
    page(PracticeMode::PIECE) = {
       .widgets = {&m_pieces, &m_hint_option},
-      .labels = {&m_piece_label},
+      .labels = {&m_piece_range},
    };
 
    removeUnavailableQualities(m_selection);
@@ -373,15 +369,69 @@ StaffSetup::StaffSetup(
 void StaffSetup::setPieces(std::vector<std::string> files)
 {
    m_piece_files = std::move(files);
-   m_pieces = ButtonGroup{
-      pieceLabels(m_piece_files), PIECE_LAYOUT, ButtonGroup::Choice::SINGLE};
    m_piece_error.clear();
-   if (not std::ranges::contains(
-          m_piece_files | std::views::take(MAX_LISTED_PIECES), m_selection.piece))
+   const auto chosen = std::ranges::find(m_piece_files, m_selection.piece);
+   if (chosen == m_piece_files.end())
    {
       m_selection.piece.clear();
+      m_piece_scroll = 0;
    }
+   else
+   {
+      // Keep the chosen piece in view.
+      const int row = static_cast<int>((chosen - m_piece_files.begin()) / PIECE_COLUMNS);
+      m_piece_scroll = std::clamp(m_piece_scroll, row - PIECE_ROWS + 1, row);
+   }
+   listPieces();
+}
+
+void StaffSetup::scrollPieces(int rows)
+{
+   if (m_selection.mode != PracticeMode::PIECE)
+   {
+      return;
+   }
+   m_piece_scroll += rows;
+   listPieces();
+}
+
+void StaffSetup::listPieces()
+{
+   m_piece_scroll = std::clamp(m_piece_scroll, 0, maxPieceScroll(m_piece_files.size()));
+   std::vector<std::string> labels;
+   for (const std::string& file :
+        m_piece_files | std::views::drop(firstListedPiece())
+           | std::views::take(PIECE_ROWS * PIECE_COLUMNS))
+   {
+      labels.push_back(pieceLabel(file));
+   }
+   m_pieces = ButtonGroup{labels, PIECE_LAYOUT, ButtonGroup::Choice::SINGLE};
+
+   const std::size_t first = firstListedPiece();
+   m_piece_range.setString(
+      maxPieceScroll(m_piece_files.size()) == 0
+         ? std::string{}
+         : std::format(
+              "{}-{} of {}  -  scroll for more",
+              first + 1,
+              first + labels.size(),
+              m_piece_files.size()));
+   m_piece_range.placeLeftMiddle(
+      PANEL_LEFT + PANEL_WIDTH - 30.f - m_piece_range.width(), OPTIONS_TOP + 13.f);
    updateWidgets();
+}
+
+std::size_t StaffSetup::firstListedPiece() const
+{
+   return static_cast<std::size_t>(m_piece_scroll) * PIECE_COLUMNS;
+}
+
+void StaffSetup::showSection(PracticeSection section)
+{
+   if (section != this->section())
+   {
+      changeMode(m_selection.last_modes.at(static_cast<std::size_t>(section)));
+   }
 }
 
 void StaffSetup::activate()
@@ -410,28 +460,50 @@ void StaffSetup::activate()
    }
 }
 
-void StaffSetup::selectMode(std::size_t mode)
+void StaffSetup::selectTab(std::size_t tab)
 {
-   if (mode >= PRACTICE_MODE_COUNT or mode == static_cast<std::size_t>(m_selection.mode))
+   const std::span<const PracticeMode> modes = modesIn(section());
+   if (tab < modes.size())
+   {
+      changeMode(modes[tab]);
+   }
+}
+
+void StaffSetup::stepTab(int steps)
+{
+   const std::span<const PracticeMode> modes = modesIn(section());
+   const int count = static_cast<int>(modes.size());
+   const int tab = static_cast<int>(std::ranges::find(modes, m_selection.mode) - modes.begin());
+   selectTab(static_cast<std::size_t>((((tab + steps) % count) + count) % count));
+}
+
+void StaffSetup::changeMode(PracticeMode mode)
+{
+   if (mode == m_selection.mode)
    {
       return;
    }
-   m_selection.mode = static_cast<PracticeMode>(mode);
+   setMode(m_selection, mode);
+   m_piece_error.clear();
    updateWidgets();
    m_callbacks.selection_changed(m_selection);
 }
 
-void StaffSetup::stepMode(int steps)
+const ButtonGroup& StaffSetup::tabs() const
 {
-   const int count = static_cast<int>(PRACTICE_MODE_COUNT);
-   const int mode = static_cast<int>(m_selection.mode) + steps;
-   selectMode(static_cast<std::size_t>(((mode % count) + count) % count));
+   return section() == PracticeSection::DRILL ? m_drill_tabs : m_play_tabs;
+}
+
+ButtonGroup& StaffSetup::tabs()
+{
+   return section() == PracticeSection::DRILL ? m_drill_tabs : m_play_tabs;
 }
 
 PracticeSelection StaffSetup::readWidgets() const
 {
-   return {
-      .mode = static_cast<PracticeMode>(m_mode_tabs.selected().value()),
+   PracticeSelection selection{
+      .mode = m_selection.mode,
+      .last_modes = m_selection.last_modes,
       .root = m_roots.selected(),
       .scale = m_scales.selected(),
       .positions = m_positions.flags<FRET_POSITION_NAMES.size()>(),
@@ -444,15 +516,30 @@ PracticeSelection StaffSetup::readWidgets() const
       .top_three_strings = m_top_three_strings.checked(),
       .intervals = m_intervals.flags<INTERVALS.size()>(),
       .interval_positions = m_interval_positions.flags<FRET_POSITION_NAMES.size()>(),
+      // No button is checked while the chosen piece is out of view.
       .piece = m_pieces.selected()
-                  .transform([&](std::size_t i) { return m_piece_files.at(i); })
-                  .value_or(""),
+                  .transform([&](std::size_t i) {
+                     return m_piece_files.at(firstListedPiece() + i);
+                  })
+                  .value_or(m_selection.piece),
    };
+   setMode(selection, modesIn(section())[tabs().selected().value()]);
+   return selection;
 }
 
 void StaffSetup::updateWidgets()
 {
-   m_mode_tabs.select(static_cast<std::size_t>(m_selection.mode));
+   const std::span<const PracticeMode> modes = modesIn(section());
+   tabs().select(
+      static_cast<std::size_t>(std::ranges::find(modes, m_selection.mode) - modes.begin()));
+   const SectionSpec& spec = SECTIONS.at(static_cast<std::size_t>(section()));
+   m_title.setString(spec.title);
+   m_title.placeLeft(PANEL_LEFT, TITLE_TOP);
+   m_subtitle.setString(spec.subtitle);
+   m_subtitle.placeLeft(PANEL_LEFT, SUBTITLE_TOP);
+   // The only option of a piece.
+   m_hint_option.setPosition(
+      {m_selection.mode == PracticeMode::PIECE ? CONTENT_LEFT : HINT_OPTION_X, OPTIONS_TOP});
    m_roots.select(m_selection.root);
    m_scales.select(m_selection.scale);
    m_positions.setFlags(m_selection.positions);
@@ -465,18 +552,16 @@ void StaffSetup::updateWidgets()
    m_intervals.setFlags(m_selection.intervals);
    m_interval_positions.setFlags(m_selection.interval_positions);
    const auto piece = std::ranges::find(m_piece_files, m_selection.piece);
-   m_pieces.select(
-      piece == m_piece_files.end()
-         ? std::nullopt
-         : std::optional{static_cast<std::size_t>(piece - m_piece_files.begin())});
+   const std::size_t index = static_cast<std::size_t>(piece - m_piece_files.begin());
+   const bool in_view = piece != m_piece_files.end() and index >= firstListedPiece()
+      and index < firstListedPiece() + (PIECE_ROWS * PIECE_COLUMNS);
+   m_pieces.select(in_view ? std::optional{index - firstListedPiece()} : std::nullopt);
    for (std::size_t i = 0; i < m_selection.chord_qualities.size(); ++i)
    {
       m_chord_qualities.setEnabled(i, isQualityAvailable(m_selection, i));
    }
 
    m_start_button.setEnabled(selectionCount(m_selection) > 0);
-   m_hint.setString(specFor(m_selection.mode).hint);
-   m_hint.placeLeft(CONTENT_LEFT, HINT_TOP);
    m_status.setString(pieceStatus().value_or(statusText(m_selection)));
    m_status.placeLeftMiddle(STATUS_X, FOOTER_TOP + (ui::BUTTON_HEIGHT / 2.f));
 }
@@ -493,12 +578,7 @@ std::optional<std::string> StaffSetup::pieceStatus() const
    }
    if (m_piece_files.empty())
    {
-      return "There are no pieces in the folder yet.";
-   }
-   if (m_selection.piece.empty() and m_piece_files.size() > MAX_LISTED_PIECES)
-   {
-      return std::format(
-         "Showing the first {} of {} pieces.", MAX_LISTED_PIECES, m_piece_files.size());
+      return "Put MusicXML files for guitar in the pieces folder.";
    }
    return std::nullopt;
 }
@@ -515,9 +595,7 @@ void StaffSetup::forEachWidget(void (Interactive::*handler)(sf::Vector2f), sf::V
       (widget->*handler)(pos);
    }
    for (Interactive* widget :
-        std::initializer_list<Interactive*>{
-           &m_mode_tabs, &m_back_button, &m_start_button, &m_tuner_button,
-           &m_progress_button})
+        std::initializer_list<Interactive*>{&tabs(), &m_back_button, &m_start_button})
    {
       (widget->*handler)(pos);
    }
@@ -569,19 +647,15 @@ void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates states) const
       theme.panel_outline);
    target.draw(m_title, states);
    target.draw(m_subtitle, states);
-   target.draw(m_hint, states);
    target.draw(m_status, states);
-   target.draw(m_keys, states);
    for (const ui::Label* label : currentPage().labels)
    {
       target.draw(*label, states);
    }
 
-   target.draw(m_mode_tabs, states);
+   target.draw(tabs(), states);
    target.draw(m_back_button, states);
    target.draw(m_start_button, states);
-   target.draw(m_tuner_button, states);
-   target.draw(m_progress_button, states);
    for (const Interactive* widget : currentPage().widgets)
    {
       target.draw(*widget, states);
