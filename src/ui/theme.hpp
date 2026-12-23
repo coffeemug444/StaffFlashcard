@@ -14,6 +14,7 @@ inline constexpr sf::Color TEXT_PRIMARY{236, 239, 252};
 inline constexpr sf::Color TEXT_SECONDARY{156, 166, 206};
 inline constexpr sf::Color TEXT_MUTED{116, 124, 162};
 inline constexpr sf::Color TEXT_DISABLED{96, 102, 134};
+inline constexpr sf::Color TEXT_ERROR{255, 150, 140};
 
 inline constexpr sf::Color DISABLED_FILL{28, 30, 48};
 inline constexpr sf::Color DISABLED_OUTLINE{54, 58, 84};

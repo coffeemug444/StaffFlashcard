@@ -21,6 +21,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 include(FetchContent)
+
+# The freetype bundled with SFML for Windows builds predates CMake 4.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 FetchContent_Declare(SFML
     GIT_REPOSITORY https://github.com/SFML/SFML.git
     GIT_TAG 3.0.0
@@ -28,6 +31,7 @@ FetchContent_Declare(SFML
     EXCLUDE_FROM_ALL
     SYSTEM)
 FetchContent_MakeAvailable(SFML)
+unset(CMAKE_POLICY_VERSION_MINIMUM)
 
 add_library(flashcard_options INTERFACE)
 if(MSVC)
@@ -64,11 +68,14 @@ endif()
 
 add_executable(StaffFlashcard
     src/main.cpp
+    src/app.cpp
     src/audio/audioProcessor.cpp
-    src/audio/audioSetup.cpp
-    src/game/staff.cpp
+    src/platform/appPaths.cpp
+    src/ui/audioSetup.cpp
+    src/ui/buttonGroup.cpp
     src/ui/clickable.cpp
-    src/ui/staffSetup.cpp)
+    src/ui/staffSetup.cpp
+    src/ui/staffView.cpp)
 target_link_libraries(StaffFlashcard PRIVATE
     flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
 
@@ -77,7 +84,6 @@ if(WIN32)
 endif()
 
 configure_file("${CMAKE_SOURCE_DIR}/resource/font.ttf" "${CMAKE_BINARY_DIR}/bin/font.ttf" COPYONLY)
-configure_file("${CMAKE_SOURCE_DIR}/resource/saved_device.dat" "${CMAKE_BINARY_DIR}/bin/saved_device.dat" COPYONLY)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

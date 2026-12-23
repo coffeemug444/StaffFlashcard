@@ -1,102 +1,89 @@
 #pragma once
 
-#include "music/chords.hpp"
-#include "music/types.hpp"
-#include "ui/button.hpp"
-#include "ui/checkbox.hpp"
-#include "ui/toggleButton.hpp"
+#include "game/practiceSelection.hpp"
+#include "ui/buttonGroup.hpp"
+#include "ui/interactive.hpp"
+#include "ui/widgets.hpp"
 
 #include <SFML/Graphics.hpp>
 
 #include <array>
-#include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
-class StaffSetup : public sf::Drawable
+// The screen for choosing what to practise.
+class StaffSetup : public Interactive
 {
 public:
-   StaffSetup(
-      const std::function<void(const std::vector<NoteSet>&)>& pick_notes,
-      const std::function<void()>& go_back,
-      const std::function<void(const sf::Vector2f&)>& set_window_size);
+   struct Callbacks
+   {
+      std::function<void(Exercise)> start;
+      std::function<void()> back;
+      std::function<void(const PracticeSelection&)> selection_changed;
+   };
 
-   static sf::Vector2f preferredSize();
-   sf::Vector2f currentSize() const;
+   StaffSetup(const PracticeSelection& selection, Callbacks callbacks);
+   // m_pages points to other members.
+   StaffSetup(const StaffSetup&) = delete;
+   StaffSetup& operator=(const StaffSetup&) = delete;
+   StaffSetup(StaffSetup&&) = delete;
+   StaffSetup& operator=(StaffSetup&&) = delete;
+   ~StaffSetup() override = default;
 
-   void mouseMoved(const sf::Vector2f& pos);
-   void mouseDown(const sf::Vector2f& pos);
-   void mouseUp(const sf::Vector2f& pos);
+   static sf::Vector2f size();
 
-   // Starts with the current selection if valid. Also used by the Enter key.
+   // Starts with the current selection if it is complete.
    void activate();
 
+   void mouseMoved(sf::Vector2f pos) override;
+   void mouseDown(sf::Vector2f pos) override;
+   void mouseUp(sf::Vector2f pos) override;
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
 private:
-   enum class Mode : std::uint8_t
+   // The controls and labels that are only shown in one mode.
+   struct Page
    {
-      SCALES = 0,
-      POSITIONS = 1,
-      STRINGS = 2,
-      TRIADS = 3,
-      FREEPLAY = 4
+      std::vector<Interactive*> widgets;
+      std::vector<const sf::Text*> labels;
    };
 
-   // Uses the 'sharps' and 'flats' checkboxes to filter out raised or lowered notes.
-   std::vector<NoteOctave> filterNotes(const std::vector<NoteOctave>& notes) const;
+   PracticeSelection readWidgets() const;
+   void updateWidgets();
+   const Page& currentPage() const;
+   // Calls a member function on every visible widget.
+   void forEachWidget(void (Interactive::*handler)(sf::Vector2f), sf::Vector2f pos);
 
-   void setMode(Mode mode);
-   void loadSavedSelection();
-   void saveSelection() const;
-   bool hasSelection() const;
-   int selectionCount() const;
-   void refreshSelectionState();
-   void useSelected();
-   void useSelectedScales();
-   void useSelectedFreeplay();
-   void useSelectedStrings();
-   void useSelectedPositions();
-   void useSelectedTriads();
-   std::vector<NoteSet> generateSelectedChords() const;
-   void updateTriadAvailability();
+   Callbacks m_callbacks;
+   PracticeSelection m_selection;
 
-   std::function<void(const std::vector<NoteSet>&)> m_pick_notes;
-   std::function<void()> m_go_back;
-   std::function<void(const sf::Vector2f&)> m_set_window_size;
-
-   Mode m_mode{Mode::SCALES};
-
-   std::vector<ToggleButton> m_mode_tabs;
-   std::vector<ToggleButton> m_root_buttons;
-   std::vector<ToggleButton> m_scale_buttons;
-   std::vector<ToggleButton> m_position_buttons;
-   std::vector<ToggleButton> m_string_buttons;
-   std::vector<ToggleButton> m_quality_buttons;
-   std::vector<ToggleButton> m_triad_position_buttons;
-
+   ButtonGroup m_mode_tabs;
+   ButtonGroup m_roots;
+   ButtonGroup m_scales;
+   ButtonGroup m_positions;
+   ButtonGroup m_strings;
+   ButtonGroup m_chord_qualities;
+   ButtonGroup m_chord_positions;
+   Checkbox m_sharps;
+   Checkbox m_flats;
+   Checkbox m_top_three_strings;
    Button m_back_button;
    Button m_start_button;
-   Checkbox m_sharps_checkbox;
-   Checkbox m_flats_checkbox;
-   Checkbox m_top_three_strings_checkbox;
 
    sf::RectangleShape m_panel;
-
    sf::Text m_title;
    sf::Text m_subtitle;
    sf::Text m_root_label;
    sf::Text m_scale_label;
    sf::Text m_position_label;
    sf::Text m_string_label;
-   sf::Text m_triad_quality_label;
-   sf::Text m_triad_position_label;
+   sf::Text m_chord_quality_label;
+   sf::Text m_chord_position_label;
    sf::Text m_accidentals_label;
-   sf::Text m_hint_label;
-   sf::Text m_status_text;
+   sf::Text m_hint;
+   sf::Text m_status;
 
-   // Non-owning pointers for uniform event dispatch and drawing. The widget
-   // containers are only populated in the constructor, so pointers stay valid.
-   std::vector<Clickable*> m_common_widgets;
-   std::array<std::vector<Clickable*>, 5> m_mode_widgets;
+   // Non-owning pointers to the members above, indexed by PracticeMode.
+   std::array<Page, PRACTICE_MODE_COUNT> m_pages;
 };

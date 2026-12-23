@@ -1,8 +1,10 @@
 #pragma once
 
-#include "pressable.hpp"
+#include "ui/interactive.hpp"
 
 #include <SFML/Graphics.hpp>
+
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -12,7 +14,7 @@ namespace ui
 inline constexpr float BUTTON_HEIGHT = 38.f;
 inline constexpr float BUTTON_GAP = 8.f;
 
-enum class ButtonStyle
+enum class ButtonStyle : std::uint8_t
 {
    STANDARD,
    PRIMARY
@@ -20,55 +22,57 @@ enum class ButtonStyle
 
 } // namespace ui
 
-// Shared implementation for the rectangular clickable controls.
-// Momentary buttons (Button) and sticky toggles (ToggleButton, Checkbox) only
-// differ in whether activation toggles checked state and what happens on click.
-class Clickable : public sf::Drawable, public Pressable
+// Shared implementation of the rectangular controls in widgets.hpp. A click is
+// a press and release on the control; releasing elsewhere cancels it.
+class Clickable : public Interactive
 {
 public:
    bool checked() const { return m_checked; }
-   bool enabled() const { return m_enabled; }
 
-   void setPosition(const sf::Vector2f& pos);
-   void move(const sf::Vector2f& diff);
-   void setSize(const sf::Vector2f& size);
-   void setText(const std::string& text);
+   void setPosition(sf::Vector2f pos);
+   void setSize(sf::Vector2f size);
    sf::Vector2f getSize() const;
 
    void setChecked(bool checked);
    void setEnabled(bool enabled);
 
-   void mouseMoved(const sf::Vector2f& pos) override;
-   void mouseDown(const sf::Vector2f& pos) override;
-   void mouseUp(const sf::Vector2f& pos) override;
+   void mouseMoved(sf::Vector2f pos) override;
+   void mouseDown(sf::Vector2f pos) override;
+   void mouseUp(sf::Vector2f pos) override;
 
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
 protected:
-   // size == {} derives width from the text. Without text_left the text is centered.
+   enum class Behaviour : std::uint8_t
+   {
+      MOMENTARY, // never checked
+      TOGGLE,    // a click flips the checked state
+      RADIO      // a click checks; only the owner can uncheck
+   };
+
+   // size == {} derives the size from the text. Without text_left the text is
+   // centered.
    Clickable(
       const std::string& text,
       sf::Vector2f size,
-      bool toggles,
+      Behaviour behaviour,
       std::optional<float> text_left = std::nullopt,
-      ui::ButtonStyle style = ui::ButtonStyle::STANDARD,
-      bool radio = false);
+      ui::ButtonStyle style = ui::ButtonStyle::STANDARD);
 
-   virtual void onActivate() {}
+   virtual void onClick() {}
 
 private:
-   bool hovering(const sf::Vector2f& pos) const;
+   bool hovering(sf::Vector2f pos) const;
    void refreshStyle();
    void applyStyle(const sf::Color& fill, const sf::Color& outline);
 
    sf::Text m_text;
    sf::RectangleShape m_background;
-   bool m_toggles;
-   bool m_radio;
+   Behaviour m_behaviour;
+   ui::ButtonStyle m_style;
+   std::optional<float> m_text_left;
    bool m_pressing{false};
    bool m_checked{false};
    bool m_hovered{false};
    bool m_enabled{true};
-   ui::ButtonStyle m_style;
-   std::optional<float> m_text_left;
 };

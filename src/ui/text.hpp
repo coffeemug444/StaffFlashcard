@@ -53,13 +53,4 @@ inline void placeCentered(sf::Text& text, float center_x, float top)
    });
 }
 
-inline void placeRightMiddle(sf::Text& text, float right_x, float center_y)
-{
-   const sf::FloatRect bounds = text.getLocalBounds();
-   text.setPosition({
-      right_x - bounds.size.x - bounds.position.x,
-      center_y - (bounds.size.y / 2.f) - bounds.position.y,
-   });
-}
-
 } // namespace ui

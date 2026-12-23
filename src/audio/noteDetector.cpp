@@ -332,6 +332,7 @@ std::vector<NoteOctave> findExtraNotes(
    }
 
    std::vector<NoteOctave> extras;
+   extras.reserve(candidates.size());
    for (const Candidate& candidate : candidates)
    {
       extras.push_back(noteOfBin(candidate.bin));

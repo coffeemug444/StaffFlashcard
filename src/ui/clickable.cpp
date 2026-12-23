@@ -20,13 +20,11 @@ const theme::Palette& paletteFor(ui::ButtonStyle style)
 Clickable::Clickable(
    const std::string& text,
    sf::Vector2f size,
-   bool toggles,
+   Behaviour behaviour,
    std::optional<float> text_left,
-   ui::ButtonStyle style,
-   bool radio)
+   ui::ButtonStyle style)
    : m_text{ui::font(), text, TEXT_SIZE}
-   , m_toggles{toggles}
-   , m_radio{radio}
+   , m_behaviour{behaviour}
    , m_style{style}
    , m_text_left{text_left}
 {
@@ -40,24 +38,19 @@ Clickable::Clickable(
          ui::BUTTON_HEIGHT,
       };
    }
-   m_background.setSize(background_size);
    m_background.setOutlineThickness(2.f);
    setSize(background_size);
    refreshStyle();
 }
 
-void Clickable::setPosition(const sf::Vector2f& pos)
+void Clickable::setPosition(sf::Vector2f pos)
 {
-   move(pos - m_background.getPosition());
-}
-
-void Clickable::move(const sf::Vector2f& diff)
-{
+   const sf::Vector2f diff = pos - m_background.getPosition();
    m_background.move(diff);
    m_text.move(diff);
 }
 
-void Clickable::setSize(const sf::Vector2f& size)
+void Clickable::setSize(sf::Vector2f size)
 {
    const sf::Vector2f origin = m_background.getPosition();
    m_background.setSize(size);
@@ -79,19 +72,9 @@ sf::Vector2f Clickable::getSize() const
    return m_background.getSize();
 }
 
-void Clickable::setText(const std::string& text)
-{
-   m_text.setString(text);
-   setSize(m_background.getSize());
-}
-
 void Clickable::setChecked(bool checked)
 {
-   if (not m_toggles)
-   {
-      return;
-   }
-   m_checked = checked;
+   m_checked = checked and m_behaviour != Behaviour::MOMENTARY;
    refreshStyle();
 }
 
@@ -105,7 +88,7 @@ void Clickable::setEnabled(bool enabled)
    refreshStyle();
 }
 
-void Clickable::mouseMoved(const sf::Vector2f& pos)
+void Clickable::mouseMoved(sf::Vector2f pos)
 {
    m_hovered = hovering(pos);
    if (not m_pressing)
@@ -114,46 +97,22 @@ void Clickable::mouseMoved(const sf::Vector2f& pos)
    }
 }
 
-void Clickable::mouseDown(const sf::Vector2f& pos)
+void Clickable::mouseDown(sf::Vector2f pos)
 {
    m_hovered = hovering(pos);
    m_pressing = m_enabled and m_hovered;
    refreshStyle();
 }
 
-void Clickable::mouseUp(const sf::Vector2f& pos)
+void Clickable::mouseUp(sf::Vector2f pos)
 {
-   const bool was_pressing = m_pressing;
-   m_pressing = false;
    m_hovered = hovering(pos);
-
-   if (m_enabled and m_toggles)
+   const bool clicked = m_pressing and m_hovered;
+   m_pressing = false;
+   if (clicked)
    {
-      if (was_pressing)
-      {
-         // Radio controls stay checked when clicked again; toggles uncheck.
-         // Releasing outside cancels either kind.
-         if (m_radio)
-         {
-            m_checked = m_hovered;
-         }
-         else
-         {
-            m_checked = not m_checked and m_hovered;
-         }
-         refreshStyle();
-         onActivate();
-      }
-      else
-      {
-         refreshStyle();
-      }
-      return;
-   }
-
-   if (m_enabled and was_pressing and m_hovered)
-   {
-      onActivate();
+      setChecked(m_behaviour == Behaviour::RADIO or not m_checked);
+      onClick();
    }
    refreshStyle();
 }
@@ -164,7 +123,7 @@ void Clickable::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) cons
    target.draw(m_text);
 }
 
-bool Clickable::hovering(const sf::Vector2f& pos) const
+bool Clickable::hovering(sf::Vector2f pos) const
 {
    return m_background.getGlobalBounds().contains(pos);
 }
@@ -181,7 +140,7 @@ void Clickable::refreshStyle()
    m_text.setFillColor(theme::TEXT_PRIMARY);
    const theme::Palette& palette = paletteFor(m_style);
 
-   if (m_toggles and m_checked)
+   if (m_checked)
    {
       if (m_pressing)
       {

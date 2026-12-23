@@ -11,9 +11,8 @@ constexpr std::size_t HOP_SAMPLES = NoteDetector::SAMPLE_RATE / 20; // 50 ms
 
 } // namespace
 
-AudioProcessor::AudioProcessor(NotesCallback on_notes_detected, TargetProvider target_provider)
-   : m_on_notes_detected{std::move(on_notes_detected)}
-   , m_target_provider{std::move(target_provider)}
+AudioProcessor::AudioProcessor(DetectionChannel& channel)
+   : m_channel{channel}
 {
    m_buffer.reserve(WINDOW_SAMPLES + HOP_SAMPLES);
 }
@@ -45,10 +44,11 @@ bool AudioProcessor::onProcessSamples(const std::int16_t* samples, std::size_t s
    const auto excess = static_cast<std::ptrdiff_t>(m_buffer.size() - WINDOW_SAMPLES);
    m_buffer.erase(m_buffer.begin(), std::next(m_buffer.begin(), excess));
 
-   const std::vector<NoteOctave> detected = m_detector.analyse(m_buffer, m_target_provider());
+   const DetectionChannel::Target target = m_channel.target();
+   std::vector<NoteOctave> detected = m_detector.analyse(m_buffer, target.notes);
    if (not detected.empty())
    {
-      m_on_notes_detected(detected);
+      m_channel.addDetection(target.generation, std::move(detected));
    }
    return true;
 }
