@@ -12,8 +12,8 @@
 class PracticeHistory
 {
 public:
-   // Slower answers are recorded as this, and so are skipped items.
-   static constexpr float MISS_SECONDS = 12.f;
+   // Slower answers are recorded as this.
+   static constexpr float MAX_SECONDS = 12.f;
 
    void recordAnswer(const std::string& item, float seconds);
    std::optional<float> averageSeconds(const std::string& item) const;

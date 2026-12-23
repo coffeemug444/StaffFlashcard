@@ -34,7 +34,7 @@ void PracticeHistory::recordAnswer(const std::string& item, float seconds)
    const float weight =
       std::max(LATEST_ANSWER_WEIGHT, 1.f / static_cast<float>(times.answers));
    times.average_seconds +=
-      weight * (std::clamp(seconds, 0.f, MISS_SECONDS) - times.average_seconds);
+      weight * (std::clamp(seconds, 0.f, MAX_SECONDS) - times.average_seconds);
 }
 
 std::optional<float> PracticeHistory::averageSeconds(const std::string& item) const
@@ -105,7 +105,7 @@ void PracticeHistory::read(std::istream& in)
          Times times;
          line >> times.average_seconds >> times.answers >> std::ws;
          if (std::getline(line, name) and times.average_seconds >= 0.f
-             and times.average_seconds <= MISS_SECONDS and times.answers > 0)
+             and times.average_seconds <= MAX_SECONDS and times.answers > 0)
          {
             m_times.insert_or_assign(name, times);
          }

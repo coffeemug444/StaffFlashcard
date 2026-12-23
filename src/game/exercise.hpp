@@ -38,13 +38,17 @@ struct Freeplay
 
 using Exercise = std::variant<NotePractice, ChordPractice, Freeplay>;
 
-// How to practise, whatever the exercise is.
+// How to practise, whatever the exercise is. Freeplay ignores these.
 struct PracticeOptions
 {
    // Ask for slowly answered notes and chords more often.
    bool smart{true};
    // Answer as many as possible in a minute, without help.
    bool sprint{false};
+   // Show where to play after a few seconds.
+   bool fretboard_hint{true};
+   // Let answered notes fly off and new ones glide in.
+   bool animate_notes{true};
 
    bool operator==(const PracticeOptions&) const = default;
 };

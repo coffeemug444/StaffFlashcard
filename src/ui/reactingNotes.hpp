@@ -7,8 +7,7 @@
 
 #include <vector>
 
-// Answered notes pop and fly off, skipped ones drop, and the next ones glide
-// in.
+// Answered notes pop and fly off, and the next ones glide in.
 class ReactingNotes
 {
 public:
@@ -18,7 +17,7 @@ public:
    sf::Transform arrivalTransform(ui::TimePoint now) const;
    float arrivalOpacity(ui::TimePoint now) const;
 
-   void drawDeparture(sf::RenderTarget& target, sf::Color glow, ui::TimePoint now) const;
+   void drawDeparture(sf::RenderTarget& target, ui::TimePoint now) const;
 
 private:
    float arrival(ui::TimePoint now) const;
@@ -26,6 +25,5 @@ private:
    int m_target_number{0};
    std::vector<SpelledNote> m_notes;
    std::vector<SpelledNote> m_departing;
-   bool m_skipped{false};
    ui::TimePoint m_change_time;
 };

@@ -1,5 +1,5 @@
 #include "audio/noteDetector.hpp"
-#include "game/holdGesture.hpp"
+#include "audio/pitch.hpp"
 #include "music/fretboard.hpp"
 
 #include <doctest/doctest.h>
@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -107,7 +107,7 @@ bool completesTarget(
         start += HOP_SAMPLES)
    {
       const std::vector<NoteOctave> detected =
-         detector.analyse(recording.subspan(start, NoteDetector::WINDOW_SAMPLES), target).notes;
+         detector.analyse(recording.subspan(start, NoteDetector::WINDOW_SAMPLES), target);
       if (detected.empty())
       {
          continue;
@@ -176,44 +176,31 @@ TEST_CASE("a recorded chord with a wrong note is rejected")
    CHECK_FALSE(completesTarget(mixSamples(e_major), notesOf(e_minor)));
 }
 
-TEST_CASE("only holding the open low E completes the hold gesture")
+TEST_CASE("the tuner finds every recorded open string")
 {
-   const auto completes_hold = [](const Fingering& fingering,
-                                  const std::vector<NoteOctave>& target) {
-      // Played twice, because some recordings are too short for a hold.
-      std::vector<std::int16_t> recording = loadSample(fingering);
-      recording.append_range(loadSample(fingering));
-      NoteDetector detector;
-      HoldGesture gesture;
-      HoldGesture::TimePoint now{};
-      for (std::size_t start = 0; start + NoteDetector::WINDOW_SAMPLES <= recording.size();
+   for (int string = 0; string < STRING_COUNT; ++string)
+   {
+      CAPTURE(string);
+      const std::vector<std::int16_t> recording = loadSample({.string = string, .fret = 0});
+      int windows = 0;
+      int found = 0;
+      // After the attack.
+      for (std::size_t start = 2 * HOP_SAMPLES;
+           start + NoteDetector::WINDOW_SAMPLES <= recording.size();
            start += HOP_SAMPLES)
       {
-         const Detection detection = detector.analyse(
-            std::span{recording}.subspan(start, NoteDetector::WINDOW_SAMPLES), target);
-         const bool low_e = detection.lone_note.has_value()
-            and noteOctaveIndex(*detection.lone_note) == 0;
-         if (gesture.update(low_e, now))
+         const PitchReading reading = measurePitch(
+            std::span{recording}.subspan(start, NoteDetector::WINDOW_SAMPLES));
+         ++windows;
+         if (reading.frequency.has_value())
          {
-            return true;
-         }
-         now += std::chrono::milliseconds{50};
-      }
-      return false;
-   };
-
-   const std::vector<NoteOctave> chord = {{Note::G, 1}, {Note::C, 1}, {Note::E, 2}};
-   for (const std::vector<NoteOctave>& target : {std::vector<NoteOctave>{}, chord})
-   {
-      for (int string = 0; string < STRING_COUNT; ++string)
-      {
-         for (int fret = 0; fret < FRETS_PER_STRING; ++fret)
-         {
-            CAPTURE(string);
-            CAPTURE(fret);
-            CHECK(completes_hold({.string = string, .fret = fret}, target)
-                  == (string == 0 and fret == 0));
+            const StringTuning tuning = closestString(*reading.frequency);
+            CHECK(tuning.string == string);
+            CHECK(std::abs(tuning.cents) < 40.f);
+            ++found;
          }
       }
+      CAPTURE(windows);
+      CHECK(found * 10 >= windows * 9);
    }
 }

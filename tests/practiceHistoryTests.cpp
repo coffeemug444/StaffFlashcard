@@ -161,27 +161,3 @@ TEST_CASE("a sprint counts down, runs for a minute and never reveals")
    session.start(Freeplay{}, start, {.sprint = true});
    CHECK(session.phase(start) == Phase::PLAYING);
 }
-
-TEST_CASE("skipping counts as a miss but not as an answer")
-{
-   PracticeHistory history;
-   PracticeSession session{1, history};
-   const PracticeSession::TimePoint start{};
-   const std::vector<NoteOctave> notes = {{Note::F, 0}, {Note::A, 0}};
-   session.start(NotePractice{{{.name = "", .notes = notes}}}, start);
-   const std::vector<NoteOctave> target = session.target();
-   session.skip(start + 1s);
-   CHECK(session.target() != target);
-   CHECK(session.score() == 0);
-   CHECK(history.averageSeconds(pitchName(target.front())) == PracticeHistory::MISS_SECONDS);
-
-   const SessionSummary summary = summarise(session.answers());
-   CHECK(summary.answers == 0);
-   CHECK(summary.skipped == 1);
-   CHECK(summary.average_seconds == 0.f);
-   CHECK(summary.items.size() == 1);
-
-   session.start(Freeplay{}, start);
-   session.skip(start + 1s);
-   CHECK(session.answers().empty());
-}

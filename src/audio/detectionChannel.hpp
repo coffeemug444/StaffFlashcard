@@ -1,6 +1,6 @@
 #pragma once
 
-#include "audio/noteDetector.hpp"
+#include "audio/pitch.hpp"
 #include "music/note.hpp"
 
 #include <cstdint>
@@ -17,24 +17,24 @@ public:
    {
       std::vector<NoteOctave> notes;
       std::uint64_t generation{0};
+      bool tuning{false}; // measure the pitch instead of recognising notes
    };
 
    // Main thread.
    void setTarget(std::vector<NoteOctave> notes);
-   // The recognised notes of each window that had any.
    std::vector<std::vector<NoteOctave>> takeDetections();
-   // The result for the most recent window, whatever the target was.
-   Detection latest() const;
-   // Call this while not recording.
-   void clearLatest();
+   void setTuning(bool tuning);
+   // The latest measurement while tuning.
+   PitchReading pitch() const;
 
    // Audio thread.
    Target target() const;
-   void addDetection(std::uint64_t generation, Detection detection);
+   void addDetection(std::uint64_t generation, std::vector<NoteOctave> notes);
+   void setPitch(const PitchReading& reading);
 
 private:
    mutable std::mutex m_mutex;
    Target m_target;
    std::vector<std::vector<NoteOctave>> m_detections;
-   Detection m_latest;
+   PitchReading m_pitch;
 };

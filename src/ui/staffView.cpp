@@ -289,13 +289,6 @@ sf::Vector2f StaffView::centerOf(std::span<const SpelledNote> notes)
    return {NOTE_X, (staffY(position(lowest)) + staffY(position(highest))) / 2.f};
 }
 
-float StaffView::heightOf(std::span<const SpelledNote> notes)
-{
-   const auto position = [](const SpelledNote& note) { return mapNoteToStaffIndex(note.note); };
-   const auto [lowest, highest] = std::ranges::minmax(notes, {}, position);
-   return staffY(position(lowest)) - staffY(position(highest));
-}
-
 void StaffView::drawTexts(sf::RenderTarget& target, const PracticeSession& session)
 {
    const auto draw = [&](std::string_view text, float size, float top,
@@ -308,10 +301,7 @@ void StaffView::drawTexts(sf::RenderTarget& target, const PracticeSession& sessi
    draw(session.title(), 24.f, TITLE_TOP, &Theme::text_title, true);
    draw(session.detail(), 14.f, DETAIL_TOP, &Theme::text_muted, false);
    draw(hintFor(session.exercise()), 15.f, HINT_TOP, &Theme::text_secondary, false);
-   draw(std::holds_alternative<Freeplay>(session.exercise())
-           ? "Backspace: finish"
-           : "Hold the open low E: skip     Backspace: finish",
-        13.f, SECOND_HINT_TOP, &Theme::text_muted, false);
+   draw("Backspace: finish", 13.f, SECOND_HINT_TOP, &Theme::text_muted, false);
 }
 
 void StaffView::drawSprint(
@@ -340,7 +330,7 @@ void StaffView::drawSprint(
    timer.placeLeft(ui::CANVAS_MARGIN, TITLE_TOP);
    target.draw(timer);
    ui::Label score{
-      std::to_string(session.score()) + " answered",
+      std::to_string(session.answers().size()) + " answered",
       16.f,
       &theme::Theme::text_secondary};
    score.placeLeft(ui::CANVAS_MARGIN, TITLE_TOP + 38.f);
@@ -447,7 +437,7 @@ void StaffView::drawGlow(
    const std::vector<float> offsets = noteOffsets(notes);
    sf::Sprite glow{m_glow_texture};
    glow.setOrigin(GLOW_TEXTURE_SIZE / 2.f);
-   glow.setColor(ui::faded(style.glow, intensity * style.opacity));
+   glow.setColor(ui::faded(theme::current().glow, intensity * style.opacity));
    for (std::size_t i = 0; i < notes.size(); ++i)
    {
       glow.setPosition(notePosition(notes.at(i), offsets.at(i)));

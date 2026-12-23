@@ -41,7 +41,6 @@ struct Theme
    sf::Color ledger;
    sf::Color note;
    sf::Color glow;
-   sf::Color hot_glow; // during a long streak
    sf::Color ghost;
 
    // The fretboard.

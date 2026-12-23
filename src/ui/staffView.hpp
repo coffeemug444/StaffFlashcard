@@ -14,7 +14,6 @@ public:
    // How to draw the current notes.
    struct Style
    {
-      sf::Color glow;
       sf::Transform transform{};
       float opacity{1.f};
    };
@@ -32,9 +31,8 @@ public:
       std::span<const SpelledNote> notes,
       sf::Color color,
       const sf::RenderStates& states = {});
-   // The center of the note heads, and the distance between the outermost ones.
+   // The center of the note heads.
    static sf::Vector2f centerOf(std::span<const SpelledNote> notes);
-   static float heightOf(std::span<const SpelledNote> notes);
 
 private:
    static void drawTexts(sf::RenderTarget& target, const PracticeSession& session);

@@ -2,7 +2,6 @@
 
 #include "audio/audioProcessor.hpp"
 #include "audio/detectionChannel.hpp"
-#include "game/holdGesture.hpp"
 #include "game/practiceHistory.hpp"
 #include "game/practiceSession.hpp"
 #include "game/settings.hpp"
@@ -10,6 +9,7 @@
 #include "ui/practiceScreen.hpp"
 #include "ui/staffSetup.hpp"
 #include "ui/summaryScreen.hpp"
+#include "ui/tunerScreen.hpp"
 #include "ui/widgets.hpp"
 
 #include <SFML/Graphics.hpp>
@@ -19,8 +19,8 @@
 #include <optional>
 #include <string>
 
-// Owns the window and switches between the audio setup, the practice setup,
-// and the running practice session.
+// Owns the window and switches between the audio setup, the practice setup, the
+// running practice session, its summary, and the tuner.
 class App
 {
 public:
@@ -36,7 +36,8 @@ private:
       AUDIO_SETUP,
       PRACTICE_SETUP,
       RUNNING,
-      SUMMARY
+      SUMMARY,
+      TUNER
    };
 
    void pollEvents();
@@ -59,14 +60,10 @@ private:
    void saveSettings() const;
    void saveHistory() const;
 
-   // Starts recording if necessary. If that fails, returns to the audio setup
-   // and returns false.
+   void showTuner();
+   // Starts recording. If that fails, returns to the audio setup and returns
+   // false.
    bool listen();
-   void stopListening();
-   // Holding the open low E starts, plays again or skips, depending on the
-   // stage. It does nothing while the note could be meant as an answer.
-   void updateHoldGesture();
-   bool isHoldGestureActive() const;
    void updateSession();
    void cheat();
    // Tells the audio thread to listen for the session's current notes.
@@ -78,7 +75,6 @@ private:
    void beginTransition();
    void drawStage(sf::RenderTarget& target);
    void drawTransition();
-   void drawHoldGesture(sf::RenderTarget& target) const;
 
    Interactive& currentScreen();
 
@@ -94,11 +90,10 @@ private:
    std::string m_exercise_name;
    DetectionChannel m_channel;
    AudioProcessor m_audio_processor; // uses m_channel
-   bool m_listening{false};
-   HoldGesture m_hold_gesture;
 
    AudioSetup m_audio_setup;
    StaffSetup m_staff_setup;
    PracticeScreen m_practice_screen; // uses m_session
    SummaryScreen m_summary_screen;
+   TunerScreen m_tuner_screen;
 };

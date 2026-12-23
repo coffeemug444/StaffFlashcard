@@ -22,24 +22,30 @@ DetectionChannel::Target DetectionChannel::target() const
    return m_target;
 }
 
-Detection DetectionChannel::latest() const
+void DetectionChannel::addDetection(std::uint64_t generation, std::vector<NoteOctave> notes)
 {
    const std::scoped_lock lock{m_mutex};
-   return m_latest;
-}
-
-void DetectionChannel::clearLatest()
-{
-   const std::scoped_lock lock{m_mutex};
-   m_latest = {};
-}
-
-void DetectionChannel::addDetection(std::uint64_t generation, Detection detection)
-{
-   const std::scoped_lock lock{m_mutex};
-   if (generation == m_target.generation and not detection.notes.empty())
+   if (generation == m_target.generation)
    {
-      m_detections.push_back(detection.notes);
+      m_detections.push_back(std::move(notes));
    }
-   m_latest = std::move(detection);
+}
+
+void DetectionChannel::setTuning(bool tuning)
+{
+   const std::scoped_lock lock{m_mutex};
+   m_target.tuning = tuning;
+   m_pitch = {};
+}
+
+PitchReading DetectionChannel::pitch() const
+{
+   const std::scoped_lock lock{m_mutex};
+   return m_pitch;
+}
+
+void DetectionChannel::setPitch(const PitchReading& reading)
+{
+   const std::scoped_lock lock{m_mutex};
+   m_pitch = reading;
 }

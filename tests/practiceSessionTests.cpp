@@ -186,27 +186,14 @@ TEST_CASE("the detection channel drops detections for an old target")
    channel.setTarget(note);
    const DetectionChannel::Target old_target = channel.target();
    CHECK(old_target.notes == note);
-   channel.addDetection(old_target.generation, {.notes = note});
+   channel.addDetection(old_target.generation, note);
    CHECK(channel.takeDetections().size() == 1);
    CHECK(channel.takeDetections().empty());
 
-   channel.addDetection(old_target.generation, {.notes = note});
+   channel.addDetection(old_target.generation, note);
    channel.setTarget(note);
-   channel.addDetection(old_target.generation, {.notes = note});
+   channel.addDetection(old_target.generation, note);
    CHECK(channel.takeDetections().empty());
-}
-
-TEST_CASE("the detection channel always has the latest input level")
-{
-   DetectionChannel channel;
-   channel.setTarget({{Note::E, 0}});
-   const std::uint64_t old_generation = channel.target().generation;
-   channel.setTarget({{Note::F, 0}});
-   channel.addDetection(old_generation, {.level = 0.5f});
-   CHECK(channel.latest().level == 0.5f);
-   CHECK(channel.takeDetections().empty());
-   channel.clearLatest();
-   CHECK(channel.latest().level == 0.f);
 }
 
 TEST_CASE("the places to play are revealed after five seconds")
@@ -228,53 +215,34 @@ TEST_CASE("the places to play are revealed after five seconds")
    CHECK_FALSE(session.isRevealed(START + 60s));
 }
 
-TEST_CASE("the streak grows with quick answers and ends with a mistake")
+TEST_CASE("the reveal can be switched off")
 {
    PracticeHistory history;
    PracticeSession session{1, history};
-   PracticeSession::TimePoint now = START;
-   session.start(positionPractice(1), now);
+   session.start(positionPractice(1), START, {.fretboard_hint = false});
+   CHECK_FALSE(session.isRevealed(START + 60s));
+}
+
+TEST_CASE("targets are counted from the start of the session")
+{
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   session.start(positionPractice(1), START);
    CHECK(session.targetNumber() == 1);
-   const auto answer = [&](std::chrono::milliseconds delay) {
-      now += delay;
-      while (not session.handleDetection(session.target(), now)) {}
-   };
-   const std::array wrong = {NoteOctave{Note::Fs, 2}};
-   const auto play_wrong_note = [&](int times) {
-      now += 1s;
-      for (int i = 0; i < times; ++i)
-      {
-         session.handleDetection(wrong, now);
-      }
-   };
+   while (not session.handleDetection(session.target(), START + 1s)) {}
+   CHECK(session.targetNumber() == 2);
+   session.start(positionPractice(1), START);
+   CHECK(session.targetNumber() == 1);
+}
 
-   const std::vector<NoteOctave> first = session.target();
-   answer(1s);
-   answer(1s);
-   CHECK(session.streak() == 2);
-   CHECK(session.targetNumber() == 3);
-
-   session.handleDetection(session.target(), now + 1s);
-   CHECK(session.lockOnProgress() == doctest::Approx(1.0 / 3.0));
-   play_wrong_note(2);
-   CHECK(session.lockOnProgress() == 0.f);
-   CHECK(session.streak() == 2);
-   play_wrong_note(1);
-   CHECK(session.streak() == 0);
-
-   answer(1s);
-   CHECK(session.streak() == 1);
-   answer(6s); // the places were revealed
-   CHECK(session.streak() == 0);
-
-   const std::vector<NoteOctave> ringing = session.target();
-   answer(1s);
-   for (int i = 0; i < 5; ++i)
-   {
-      session.handleDetection(ringing, now + 1s);
-   }
-   CHECK(session.streak() == 1);
-   session.skip(now + 1s);
-   CHECK(session.wasSkipped());
-   CHECK(session.streak() == 0);
+TEST_CASE("the detection channel clears the pitch when tuning starts or stops")
+{
+   DetectionChannel channel;
+   CHECK_FALSE(channel.target().tuning);
+   channel.setTuning(true);
+   CHECK(channel.target().tuning);
+   channel.setPitch({.frequency = 110.f, .level = 0.5f});
+   CHECK(channel.pitch().frequency == 110.f);
+   channel.setTuning(false);
+   CHECK_FALSE(channel.pitch().frequency.has_value());
 }

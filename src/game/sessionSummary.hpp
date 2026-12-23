@@ -12,7 +12,6 @@ struct Answer
    std::string item; // as in PracticeHistory
    float seconds;
    std::vector<FretPlace> places; // where it could be played
-   bool skipped{false};
 };
 
 struct SessionSummary
@@ -29,8 +28,7 @@ struct SessionSummary
    };
 
    int answers{0};
-   int skipped{0};
-   float average_seconds{0.f}; // not counting skipped ones
+   float average_seconds{0.f};
    std::vector<Item> items; // slowest first
    std::vector<Place> places;
 };

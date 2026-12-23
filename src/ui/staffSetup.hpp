@@ -22,6 +22,7 @@ public:
       // Receives the exercise and its name from describeExercise().
       std::function<void(Exercise, std::string)> start;
       std::function<void()> back;
+      std::function<void()> open_tuner;
       std::function<void(const PracticeSelection&)> selection_changed;
       std::function<void(const PracticeOptions&)> options_changed;
    };
@@ -37,7 +38,6 @@ public:
    StaffSetup& operator=(StaffSetup&&) = delete;
    ~StaffSetup() override = default;
 
-   bool canStart() const { return selectionCount(m_selection) > 0; }
    // Starts with the current selection if it is complete.
    void activate();
 
@@ -75,9 +75,12 @@ private:
    Checkbox m_flats;
    Checkbox m_top_three_strings;
    Checkbox m_smart;
+   Checkbox m_hint_option;
+   Checkbox m_animate;
    Checkbox m_sprint;
    Button m_back_button;
    Button m_start_button;
+   Button m_tuner_button;
 
    ui::Label m_title;
    ui::Label m_subtitle;

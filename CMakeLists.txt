@@ -54,7 +54,7 @@ endif()
 add_library(flashcard_core STATIC
     src/audio/detectionChannel.cpp
     src/audio/noteDetector.cpp
-    src/game/holdGesture.cpp
+    src/audio/pitch.cpp
     src/game/practiceHistory.cpp
     src/game/practiceSelection.cpp
     src/game/practiceSession.cpp
@@ -78,16 +78,15 @@ add_executable(StaffFlashcard
     src/ui/audioSetup.cpp
     src/ui/buttonGroup.cpp
     src/ui/clickable.cpp
-    src/ui/effects/liveString.cpp
-    src/ui/effects/lockOnRing.cpp
-    src/ui/effects/reactingNotes.cpp
     src/ui/fretboardView.cpp
     src/ui/practiceScreen.cpp
+    src/ui/reactingNotes.cpp
     src/ui/shapes.cpp
     src/ui/staffSetup.cpp
     src/ui/staffView.cpp
     src/ui/summaryScreen.cpp
-    src/ui/theme.cpp)
+    src/ui/theme.cpp
+    src/ui/tunerScreen.cpp)
 target_link_libraries(StaffFlashcard PRIVATE
     flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
 

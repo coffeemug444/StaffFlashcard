@@ -9,8 +9,8 @@ TEST_CASE("settings survive a round trip")
    for (const ThemeName theme : {ThemeName::NIGHT, ThemeName::PAPER})
    {
       const Settings settings{
-         .theme = theme, .practice = {.smart = theme == ThemeName::NIGHT, .sprint = theme == ThemeName::PAPER},
-         .effects = {.lock_on_ring = theme == ThemeName::NIGHT, .live_string = true}};
+         .theme = theme, .practice = {.smart = theme == ThemeName::NIGHT, .sprint = theme == ThemeName::PAPER,
+                      .fretboard_hint = false}};
       std::stringstream file;
       writeSettings(file, settings);
       CHECK(readSettings(file) == settings);
