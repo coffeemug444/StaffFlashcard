@@ -56,6 +56,9 @@ public:
    float secondsUntilStart(TimePoint now) const;
    float secondsLeft(TimePoint now) const;
 
+   // Gives up on the target, which counts as missed, and chooses another.
+   void skip(TimePoint now);
+
    // The notes the player has to play; empty in freeplay.
    std::vector<NoteOctave> target() const;
 
@@ -74,6 +77,9 @@ public:
    // What was answered since the start; also recorded in the history.
    const std::vector<Answer>& answers() const { return m_answers; }
 
+   // How many of them were not skipped.
+   int score() const;
+
    Feedback feedback() const { return m_feedback; }
    // Fades from 1 to 0 after the last detection.
    float feedbackIntensity(TimePoint now) const;
@@ -83,7 +89,7 @@ public:
    const std::vector<SpelledNote>& ghostNotes() const { return m_ghost_notes; }
 
 private:
-   void recordAnswer(TimePoint now);
+   void recordAnswer(float seconds, bool skipped);
    void chooseTarget(TimePoint now);
    void chooseNote(const NotePractice& practice);
    void chooseChord(const ChordPractice& practice);

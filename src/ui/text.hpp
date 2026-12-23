@@ -45,6 +45,7 @@ public:
    // after changing the string.
    void placeLeft(float x, float top) { place({x, top}, {0.f, 0.f}); }
    void placeLeftMiddle(float x, float center_y) { place({x, center_y}, {0.f, 0.5f}); }
+   void placeRightMiddle(float x, float center_y) { place({x, center_y}, {1.f, 0.5f}); }
    void placeCentered(float center_x, float top) { place({center_x, top}, {0.5f, 0.f}); }
 
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override

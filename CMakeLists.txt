@@ -54,6 +54,7 @@ endif()
 add_library(flashcard_core STATIC
     src/audio/detectionChannel.cpp
     src/audio/noteDetector.cpp
+    src/game/holdGesture.cpp
     src/game/practiceHistory.cpp
     src/game/practiceSelection.cpp
     src/game/practiceSession.cpp

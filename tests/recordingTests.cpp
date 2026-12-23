@@ -1,4 +1,5 @@
 #include "audio/noteDetector.hpp"
+#include "game/holdGesture.hpp"
 #include "music/fretboard.hpp"
 
 #include <doctest/doctest.h>
@@ -6,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -172,4 +174,46 @@ TEST_CASE("a recorded chord with a wrong note is rejected")
    const std::vector<Fingering> e_minor = {{0, 0}, {1, 2}, {3, 0}};
    CHECK_FALSE(completesTarget(mixSamples(e_minor), notesOf(e_major)));
    CHECK_FALSE(completesTarget(mixSamples(e_major), notesOf(e_minor)));
+}
+
+TEST_CASE("only holding the open low E completes the hold gesture")
+{
+   const auto completes_hold = [](const Fingering& fingering,
+                                  const std::vector<NoteOctave>& target) {
+      // Played twice, because some recordings are too short for a hold.
+      std::vector<std::int16_t> recording = loadSample(fingering);
+      recording.append_range(loadSample(fingering));
+      NoteDetector detector;
+      HoldGesture gesture;
+      HoldGesture::TimePoint now{};
+      for (std::size_t start = 0; start + NoteDetector::WINDOW_SAMPLES <= recording.size();
+           start += HOP_SAMPLES)
+      {
+         const Detection detection = detector.analyse(
+            std::span{recording}.subspan(start, NoteDetector::WINDOW_SAMPLES), target);
+         const bool low_e = detection.lone_note.has_value()
+            and noteOctaveIndex(*detection.lone_note) == 0;
+         if (gesture.update(low_e, now))
+         {
+            return true;
+         }
+         now += std::chrono::milliseconds{50};
+      }
+      return false;
+   };
+
+   const std::vector<NoteOctave> chord = {{Note::G, 1}, {Note::C, 1}, {Note::E, 2}};
+   for (const std::vector<NoteOctave>& target : {std::vector<NoteOctave>{}, chord})
+   {
+      for (int string = 0; string < STRING_COUNT; ++string)
+      {
+         for (int fret = 0; fret < FRETS_PER_STRING; ++fret)
+         {
+            CAPTURE(string);
+            CAPTURE(fret);
+            CHECK(completes_hold({.string = string, .fret = fret}, target)
+                  == (string == 0 and fret == 0));
+         }
+      }
+   }
 }

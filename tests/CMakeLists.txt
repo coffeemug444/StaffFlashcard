@@ -8,6 +8,7 @@ FetchContent_MakeAvailable(doctest)
 
 add_executable(flashcard_tests
     main.cpp
+    holdGestureTests.cpp
     musicTests.cpp
     noteDetectorTests.cpp
     practiceHistoryTests.cpp

@@ -37,6 +37,7 @@ public:
    StaffSetup& operator=(StaffSetup&&) = delete;
    ~StaffSetup() override = default;
 
+   bool canStart() const { return selectionCount(m_selection) > 0; }
    // Starts with the current selection if it is complete.
    void activate();
 

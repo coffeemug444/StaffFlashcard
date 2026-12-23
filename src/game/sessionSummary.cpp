@@ -26,11 +26,19 @@ struct Mean
 SessionSummary summarise(std::span<const Answer> answers)
 {
    Mean overall;
+   int skipped = 0;
    std::map<std::string, Mean> items;
    std::map<std::pair<int, int>, Mean> places;
    for (const Answer& answer : answers)
    {
-      overall.add(answer.seconds);
+      if (answer.skipped)
+      {
+         ++skipped;
+      }
+      else
+      {
+         overall.add(answer.seconds);
+      }
       items[answer.item].add(answer.seconds);
       for (const FretPlace& place : answer.places)
       {
@@ -40,6 +48,7 @@ SessionSummary summarise(std::span<const Answer> answers)
 
    SessionSummary summary{
       .answers = overall.count,
+      .skipped = skipped,
       .average_seconds = overall.value(),
       .items = {},
       .places = {},

@@ -85,6 +85,10 @@ void SummaryScreen::show(
    {
       subtitle += std::format(", {:.1f} seconds on average", m_summary.average_seconds);
    }
+   if (m_summary.skipped > 0)
+   {
+      subtitle += std::format(", {} skipped", m_summary.skipped);
+   }
    m_subtitle.setString(subtitle + ". " + remark);
    m_subtitle.placeLeft(LEFT, SUBTITLE_TOP);
 

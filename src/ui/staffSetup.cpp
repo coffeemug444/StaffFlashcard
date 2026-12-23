@@ -309,7 +309,7 @@ void StaffSetup::updateWidgets()
       m_chord_qualities.setEnabled(i, isQualityAvailable(m_selection, i));
    }
 
-   m_start_button.setEnabled(selectionCount(m_selection) > 0);
+   m_start_button.setEnabled(canStart());
    m_hint.setString(specFor(m_selection.mode).hint);
    m_hint.placeLeft(CONTENT_LEFT, HINT_TOP);
    m_status.setString(statusText(m_selection));

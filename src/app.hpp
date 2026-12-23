@@ -2,6 +2,7 @@
 
 #include "audio/audioProcessor.hpp"
 #include "audio/detectionChannel.hpp"
+#include "game/holdGesture.hpp"
 #include "game/practiceHistory.hpp"
 #include "game/practiceSession.hpp"
 #include "game/settings.hpp"
@@ -58,6 +59,14 @@ private:
    void saveSettings() const;
    void saveHistory() const;
 
+   // Starts recording if necessary. If that fails, returns to the audio setup
+   // and returns false.
+   bool listen();
+   void stopListening();
+   // Holding the open low E starts, plays again or skips, depending on the
+   // stage. It does nothing while the note could be meant as an answer.
+   void updateHoldGesture();
+   bool isHoldGestureActive() const;
    void updateSession();
    void cheat();
    // Tells the audio thread to listen for the session's current notes.
@@ -69,6 +78,7 @@ private:
    void beginTransition();
    void drawStage(sf::RenderTarget& target);
    void drawTransition();
+   void drawHoldGesture(sf::RenderTarget& target) const;
 
    // The current screen, or nullptr while running.
    Interactive* currentScreen();
@@ -85,6 +95,8 @@ private:
    std::string m_exercise_name;
    DetectionChannel m_channel;
    AudioProcessor m_audio_processor; // uses m_channel
+   bool m_listening{false};
+   HoldGesture m_hold_gesture;
 
    AudioSetup m_audio_setup;
    StaffSetup m_staff_setup;

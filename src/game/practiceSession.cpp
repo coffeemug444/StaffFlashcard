@@ -117,7 +117,10 @@ bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, Time
    {
       return false;
    }
-   recordAnswer(now);
+   if (not m_cheated)
+   {
+      recordAnswer(std::chrono::duration<float>{now - m_target_time}.count(), false);
+   }
    chooseTarget(now);
    return true;
 }
@@ -189,15 +192,26 @@ float PracticeSession::revealSeconds(TimePoint now) const
    return std::max(revealed.count(), 0.f);
 }
 
-void PracticeSession::recordAnswer(TimePoint now)
+void PracticeSession::skip(TimePoint now)
 {
-   if (m_cheated)
+   if (phase(now) != Phase::PLAYING or std::holds_alternative<Freeplay>(m_exercise))
    {
       return;
    }
-   const float seconds = std::chrono::duration<float>{now - m_target_time}.count();
+   recordAnswer(PracticeHistory::MISS_SECONDS, true);
+   chooseTarget(now);
+}
+
+int PracticeSession::score() const
+{
+   return static_cast<int>(std::ranges::count(m_answers, false, &Answer::skipped));
+}
+
+void PracticeSession::recordAnswer(float seconds, bool skipped)
+{
    m_history.recordAnswer(m_item, seconds);
-   m_answers.push_back({.item = m_item, .seconds = seconds, .places = m_places});
+   m_answers.push_back(
+      {.item = m_item, .seconds = seconds, .places = m_places, .skipped = skipped});
 }
 
 void PracticeSession::chooseTarget(TimePoint now)

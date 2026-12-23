@@ -2,6 +2,8 @@
 
 #include "platform/appPaths.hpp"
 #include "ui/canvas.hpp"
+#include "ui/shapes.hpp"
+#include "ui/text.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
@@ -25,6 +27,12 @@ constexpr int MIN_ANSWERS_FOR_SUMMARY = 5;
 constexpr sf::Vector2u MINIMUM_WINDOW_SIZE{480, 320};
 constexpr unsigned ANTI_ALIASING = 4;
 constexpr std::chrono::duration<float> TRANSITION_TIME{0.15f};
+
+// Next to the start button of the setup and summary screens.
+constexpr sf::Vector2f HOLD_RING_CENTER{696.f, 585.f};
+constexpr float HOLD_RING_RADIUS = 13.f;
+// Hides the ring while a low E is played in passing.
+constexpr float MIN_VISIBLE_SKIP_PROGRESS = 0.2f;
 
 constexpr sf::Vector2f THEME_BUTTON_SIZE{96.f, 34.f};
 constexpr sf::Vector2f THEME_BUTTON_POSITION{
@@ -117,7 +125,7 @@ App::App()
    m_theme_button.setPosition(THEME_BUTTON_POSITION);
 
    m_audio_setup.setDevices(AudioProcessor::getAvailableDevices());
-   if (selectSavedDevice())
+   if (selectSavedDevice() and listen())
    {
       m_stage = Stage::PRACTICE_SETUP;
    }
@@ -128,6 +136,7 @@ void App::run()
    while (m_window.isOpen())
    {
       pollEvents();
+      updateHoldGesture();
       if (m_stage == Stage::RUNNING)
       {
          updateSession();
@@ -241,7 +250,27 @@ void App::drawStage(sf::RenderTarget& target)
    {
       m_staff_view.draw(target, m_session, Clock::now());
    }
+   drawHoldGesture(target);
    target.draw(m_theme_button);
+}
+
+void App::drawHoldGesture(sf::RenderTarget& target) const
+{
+   const float progress = m_hold_gesture.progress();
+   const bool running = m_stage == Stage::RUNNING;
+   if (not isHoldGestureActive() or (running and progress < MIN_VISIBLE_SKIP_PROGRESS))
+   {
+      return;
+   }
+   const theme::Theme& theme = theme::current();
+   ui::drawRing(
+      target, HOLD_RING_CENTER, HOLD_RING_RADIUS, progress, theme.glow, theme.panel_outline);
+   ui::Label label{
+      running ? "Skipping" : "Listening: hold the open low E",
+      14.f,
+      &theme::Theme::text_muted};
+   label.placeRightMiddle(HOLD_RING_CENTER.x - HOLD_RING_RADIUS - 10.f, HOLD_RING_CENTER.y);
+   target.draw(label);
 }
 
 void App::beginTransition()
@@ -323,15 +352,18 @@ void App::pickDevice(const std::string& device)
 
 void App::showAudioSetup()
 {
-   m_audio_processor.stop();
+   stopListening();
    m_audio_setup.setDevices(AudioProcessor::getAvailableDevices());
    switchStage(Stage::AUDIO_SETUP);
 }
 
 void App::showPracticeSetup()
 {
-   m_audio_processor.stop();
-   switchStage(Stage::PRACTICE_SETUP);
+   m_channel.setTarget({});
+   if (listen())
+   {
+      switchStage(Stage::PRACTICE_SETUP);
+   }
 }
 
 void App::restartExercise()
@@ -344,20 +376,71 @@ void App::startExercise(Exercise exercise, std::string name)
    m_exercise_name = std::move(name);
    m_session.start(std::move(exercise), Clock::now(), m_settings.practice);
    publishTarget();
-   if (not m_audio_processor.start(NoteDetector::SAMPLE_RATE))
+   if (listen())
+   {
+      switchStage(Stage::RUNNING);
+   }
+}
+
+bool App::listen()
+{
+   m_listening = m_listening or m_audio_processor.start(NoteDetector::SAMPLE_RATE);
+   if (not m_listening)
    {
       showAudioSetup();
       m_audio_setup.showError("Could not record from that input. Please choose another.");
+   }
+   return m_listening;
+}
+
+void App::stopListening()
+{
+   m_audio_processor.stop();
+   m_listening = false;
+}
+
+bool App::isHoldGestureActive() const
+{
+   switch (m_stage)
+   {
+   case Stage::AUDIO_SETUP: return false;
+   case Stage::PRACTICE_SETUP: return m_staff_setup.canStart();
+   case Stage::SUMMARY: return true;
+   case Stage::RUNNING:
+      return not std::holds_alternative<Freeplay>(m_session.exercise())
+         and m_session.phase(Clock::now()) == PracticeSession::Phase::PLAYING
+         and not std::ranges::contains(m_session.target(), 0, noteOctaveIndex);
+   }
+   std::unreachable();
+}
+
+void App::updateHoldGesture()
+{
+   const std::optional<NoteOctave> note = m_channel.latest().lone_note;
+   const bool low_e = note.has_value() and noteOctaveIndex(*note) == 0;
+   // A completed gesture keeps ringing even if the note is now the target.
+   const bool relevant = isHoldGestureActive() or m_hold_gesture.needsRelease();
+   if (not m_hold_gesture.update(low_e and relevant, Clock::now()))
+   {
       return;
    }
-   switchStage(Stage::RUNNING);
+   switch (m_stage)
+   {
+   case Stage::AUDIO_SETUP: break;
+   case Stage::PRACTICE_SETUP: m_staff_setup.activate(); break;
+   case Stage::SUMMARY: restartExercise(); break;
+   case Stage::RUNNING:
+      m_session.skip(Clock::now());
+      publishTarget();
+      break;
+   }
 }
 
 void App::finishExercise()
 {
    const bool sprint_finished =
       m_session.phase(Clock::now()) == PracticeSession::Phase::FINISHED;
-   const int score = static_cast<int>(m_session.answers().size());
+   const int score = m_session.score();
    std::string title = "Session summary";
    std::string remark;
    if (sprint_finished)
@@ -379,7 +462,7 @@ void App::finishExercise()
       showPracticeSetup();
       return;
    }
-   m_audio_processor.stop();
+   m_channel.setTarget({});
    beginTransition(); // before the summary changes
    m_summary_screen.show(
       title,
@@ -396,7 +479,12 @@ void App::updateSession()
       finishExercise();
       return;
    }
-   for (const std::vector<NoteOctave>& detected : m_channel.takeDetections())
+   const std::vector<std::vector<NoteOctave>> detections = m_channel.takeDetections();
+   if (m_hold_gesture.needsRelease())
+   {
+      return; // the low E of the gesture is not an answer
+   }
+   for (const std::vector<NoteOctave>& detected : detections)
    {
       if (m_session.handleDetection(detected, Clock::now()))
       {

@@ -289,7 +289,10 @@ void StaffView::drawTexts(sf::RenderTarget& target, const PracticeSession& sessi
    draw(session.title(), 24.f, TITLE_TOP, &Theme::text_title, true);
    draw(session.detail(), 14.f, DETAIL_TOP, &Theme::text_muted, false);
    draw(hintFor(session.exercise()), 15.f, HINT_TOP, &Theme::text_secondary, false);
-   draw("Backspace: change setup", 13.f, SECOND_HINT_TOP, &Theme::text_muted, false);
+   draw(std::holds_alternative<Freeplay>(session.exercise())
+           ? "Backspace: finish"
+           : "Hold the open low E: skip     Backspace: finish",
+        13.f, SECOND_HINT_TOP, &Theme::text_muted, false);
 }
 
 void StaffView::drawSprint(
@@ -318,7 +321,7 @@ void StaffView::drawSprint(
    timer.placeLeft(ui::CANVAS_MARGIN, TITLE_TOP);
    target.draw(timer);
    ui::Label score{
-      std::to_string(session.answers().size()) + " answered",
+      std::to_string(session.score()) + " answered",
       16.f,
       &theme::Theme::text_secondary};
    score.placeLeft(ui::CANVAS_MARGIN, TITLE_TOP + 38.f);
