@@ -43,6 +43,8 @@ struct PracticeOptions
 {
    // Ask for slowly answered notes and chords more often.
    bool smart{true};
+   // Answer as many as possible in a minute, without help.
+   bool sprint{false};
 
    bool operator==(const PracticeOptions&) const = default;
 };

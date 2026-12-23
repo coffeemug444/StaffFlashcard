@@ -21,7 +21,7 @@ constexpr unsigned FRAMERATE_LIMIT = 144;
 
 constexpr std::string_view SETTINGS_FILE = "settings.dat";
 constexpr std::string_view HISTORY_FILE = "practice_history.dat";
-constexpr std::size_t MIN_ANSWERS_FOR_SUMMARY = 5;
+constexpr int MIN_ANSWERS_FOR_SUMMARY = 5;
 constexpr sf::Vector2u MINIMUM_WINDOW_SIZE{480, 320};
 constexpr unsigned ANTI_ALIASING = 4;
 constexpr std::chrono::duration<float> TRANSITION_TIME{0.15f};
@@ -97,7 +97,9 @@ App::App()
         loadSelection(),
         m_settings.practice,
         {
-           .start = [this](Exercise exercise) { startExercise(std::move(exercise)); },
+           .start = [this](Exercise exercise, std::string name) {
+              startExercise(std::move(exercise), std::move(name));
+           },
            .back = [this] { showAudioSetup(); },
            .selection_changed = saveSelection,
            .options_changed =
@@ -107,7 +109,7 @@ App::App()
               },
         }}
    , m_summary_screen{
-        [this] { startExercise(m_session.exercise()); }, [this] { showPracticeSetup(); }}
+        [this] { restartExercise(); }, [this] { showPracticeSetup(); }}
 {
    theme::set(m_settings.theme);
    m_window.setFramerateLimit(FRAMERATE_LIMIT);
@@ -198,7 +200,7 @@ void App::handleKeyPressed(const sf::Event::KeyPressed& event)
       }
       else if (m_stage == Stage::SUMMARY)
       {
-         startExercise(m_session.exercise());
+         restartExercise();
       }
       break;
    case sf::Keyboard::Key::Backspace:
@@ -332,8 +334,14 @@ void App::showPracticeSetup()
    switchStage(Stage::PRACTICE_SETUP);
 }
 
-void App::startExercise(Exercise exercise)
+void App::restartExercise()
 {
+   startExercise(m_session.exercise(), m_exercise_name);
+}
+
+void App::startExercise(Exercise exercise, std::string name)
+{
+   m_exercise_name = std::move(name);
    m_session.start(std::move(exercise), Clock::now(), m_settings.practice);
    publishTarget();
    if (not m_audio_processor.start(NoteDetector::SAMPLE_RATE))
@@ -347,8 +355,26 @@ void App::startExercise(Exercise exercise)
 
 void App::finishExercise()
 {
+   const bool sprint_finished =
+      m_session.phase(Clock::now()) == PracticeSession::Phase::FINISHED;
+   const int score = static_cast<int>(m_session.answers().size());
+   std::string title = "Session summary";
+   std::string remark;
+   if (sprint_finished)
+   {
+      title = "Sprint finished";
+      if (m_history.recordScore(m_exercise_name, score))
+      {
+         remark = "A new best!";
+      }
+      else if (const std::optional<int> best = m_history.bestScore(m_exercise_name))
+      {
+         remark = "Your best is " + std::to_string(*best) + ".";
+      }
+   }
    saveHistory();
-   if (m_session.answers().size() < MIN_ANSWERS_FOR_SUMMARY)
+
+   if (not sprint_finished and score < MIN_ANSWERS_FOR_SUMMARY)
    {
       showPracticeSetup();
       return;
@@ -356,7 +382,8 @@ void App::finishExercise()
    m_audio_processor.stop();
    beginTransition(); // before the summary changes
    m_summary_screen.show(
-      "Session summary",
+      title,
+      remark,
       summarise(m_session.answers()),
       std::holds_alternative<ChordPractice>(m_session.exercise()));
    m_stage = Stage::SUMMARY;
@@ -364,6 +391,11 @@ void App::finishExercise()
 
 void App::updateSession()
 {
+   if (m_session.phase(Clock::now()) == PracticeSession::Phase::FINISHED)
+   {
+      finishExercise();
+      return;
+   }
    for (const std::vector<NoteOctave>& detected : m_channel.takeDetections())
    {
       if (m_session.handleDetection(detected, Clock::now()))

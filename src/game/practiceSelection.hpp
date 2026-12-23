@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
+#include <string>
 #include <string_view>
 
 // The values are stored in the saved selection file.
@@ -67,6 +68,9 @@ void removeUnavailableQualities(PracticeSelection& selection);
 int selectionCount(const PracticeSelection& selection);
 // Returns nullopt if the selection is incomplete.
 std::optional<Exercise> buildExercise(const PracticeSelection& selection);
+
+// Names the exercise, to keep its best score. Empty if it is incomplete.
+std::string describeExercise(const PracticeSelection& selection);
 
 // Unknown or invalid entries are ignored.
 PracticeSelection readSelection(std::istream& in);

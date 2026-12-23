@@ -49,6 +49,8 @@ constexpr float HINT_TOP = 584.f;
 constexpr float SECOND_HINT_TOP = 606.f;
 
 constexpr sf::FloatRect FRETBOARD_AREA{{170.f, 466.f}, {620.f, 112.f}};
+constexpr float COUNTDOWN_TOP = 218.f;
+constexpr float SPRINT_FINAL_SECONDS = 10.f;
 constexpr float REVEAL_FADE_SECONDS = 0.4f;
 
 constexpr float GHOST_ALPHA = 90.f;
@@ -247,7 +249,8 @@ void StaffView::draw(
    drawTexts(target, session);
    drawStaff(target, session.exercise());
    drawReveal(target, session, now);
-   if (session.notes().empty())
+   drawSprint(target, session, now);
+   if (session.notes().empty() or session.phase(now) == PracticeSession::Phase::COUNTDOWN)
    {
       return;
    }
@@ -287,6 +290,39 @@ void StaffView::drawTexts(sf::RenderTarget& target, const PracticeSession& sessi
    draw(session.detail(), 14.f, DETAIL_TOP, &Theme::text_muted, false);
    draw(hintFor(session.exercise()), 15.f, HINT_TOP, &Theme::text_secondary, false);
    draw("Backspace: change setup", 13.f, SECOND_HINT_TOP, &Theme::text_muted, false);
+}
+
+void StaffView::drawSprint(
+   sf::RenderTarget& target,
+   const PracticeSession& session,
+   PracticeSession::TimePoint now)
+{
+   if (not session.isSprint())
+   {
+      return;
+   }
+   if (session.phase(now) == PracticeSession::Phase::COUNTDOWN)
+   {
+      const int seconds = static_cast<int>(std::ceil(session.secondsUntilStart(now)));
+      ui::Label countdown{std::to_string(seconds), 110.f, &theme::Theme::note, true};
+      countdown.placeCentered(NOTE_X, COUNTDOWN_TOP);
+      target.draw(countdown);
+   }
+
+   const float left = session.secondsLeft(now);
+   ui::Label timer{
+      std::to_string(static_cast<int>(std::ceil(left))) + " s",
+      30.f,
+      left <= SPRINT_FINAL_SECONDS ? &theme::Theme::text_error : &theme::Theme::text_primary,
+      true};
+   timer.placeLeft(ui::CANVAS_MARGIN, TITLE_TOP);
+   target.draw(timer);
+   ui::Label score{
+      std::to_string(session.answers().size()) + " answered",
+      16.f,
+      &theme::Theme::text_secondary};
+   score.placeLeft(ui::CANVAS_MARGIN, TITLE_TOP + 38.f);
+   target.draw(score);
 }
 
 void StaffView::drawReveal(

@@ -40,6 +40,7 @@ constexpr float CHORD_POSITION_TOP = 362.f;
 constexpr sf::Vector2f TOP_THREE_POSITION{CONTENT_LEFT, 424.f};
 
 constexpr float OPTIONS_TOP = 464.f;
+constexpr float SPRINT_X = 640.f;
 
 constexpr float HINT_TOP = 508.f;
 constexpr float FOOTER_TOP = 564.f;
@@ -198,6 +199,7 @@ StaffSetup::StaffSetup(
    , m_flats{"Flats"}
    , m_top_three_strings{"Top 3 strings only"}
    , m_smart{"Smart practice: slower ones come up more often"}
+   , m_sprint{"60-second sprint"}
    , m_back_button{
         "Back", [this] { m_callbacks.back(); }, {BACK_BUTTON_WIDTH, ui::BUTTON_HEIGHT}}
    , m_start_button{
@@ -229,6 +231,8 @@ StaffSetup::StaffSetup(
    m_top_three_strings.setPosition(TOP_THREE_POSITION);
    m_smart.setPosition({CONTENT_LEFT, OPTIONS_TOP});
    m_smart.setChecked(options.smart);
+   m_sprint.setPosition({SPRINT_X, OPTIONS_TOP});
+   m_sprint.setChecked(options.sprint);
    m_back_button.setPosition({PANEL_LEFT, FOOTER_TOP});
    m_start_button.setPosition({
       PANEL_LEFT + PANEL_WIDTH - START_BUTTON_WIDTH,
@@ -244,17 +248,18 @@ StaffSetup::StaffSetup(
    };
    page(PracticeMode::FREEPLAY) = key_page;
    key_page.widgets.push_back(&m_smart);
+   key_page.widgets.push_back(&m_sprint);
    page(PracticeMode::SCALES) = key_page;
    page(PracticeMode::POSITIONS) = {
-      .widgets = {&m_positions, &m_sharps, &m_flats, &m_smart},
+      .widgets = {&m_positions, &m_sharps, &m_flats, &m_smart, &m_sprint},
       .labels = {&m_position_label, &m_accidentals_label},
    };
    page(PracticeMode::STRINGS) = {
-      .widgets = {&m_strings, &m_sharps, &m_flats, &m_smart},
+      .widgets = {&m_strings, &m_sharps, &m_flats, &m_smart, &m_sprint},
       .labels = {&m_string_label, &m_accidentals_label},
    };
    page(PracticeMode::CHORDS) = {
-      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings, &m_smart},
+      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings, &m_smart, &m_sprint},
       .labels = {&m_chord_quality_label, &m_chord_position_label},
    };
 
@@ -266,7 +271,7 @@ void StaffSetup::activate()
 {
    if (std::optional<Exercise> exercise = buildExercise(m_selection))
    {
-      m_callbacks.start(*std::move(exercise));
+      m_callbacks.start(*std::move(exercise), describeExercise(m_selection));
    }
 }
 
@@ -351,7 +356,10 @@ void StaffSetup::mouseUp(sf::Vector2f pos)
       updateWidgets();
       m_callbacks.selection_changed(m_selection);
    }
-   const PracticeOptions options{.smart = m_smart.checked()};
+   const PracticeOptions options{
+      .smart = m_smart.checked(),
+      .sprint = m_sprint.checked(),
+   };
    if (options != m_options)
    {
       m_options = options;

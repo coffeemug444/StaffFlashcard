@@ -18,7 +18,12 @@ class SummaryScreen : public Interactive
 public:
    SummaryScreen(std::function<void()> play_again, std::function<void()> change_setup);
 
-   void show(const std::string& title, SessionSummary summary, bool chords);
+   // The remark is added to the subtitle.
+   void show(
+      const std::string& title,
+      const std::string& remark,
+      SessionSummary summary,
+      bool chords);
 
    void mouseMoved(sf::Vector2f pos) override;
    void mouseDown(sf::Vector2f pos) override;

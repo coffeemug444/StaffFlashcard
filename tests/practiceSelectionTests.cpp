@@ -97,3 +97,23 @@ TEST_CASE("exercises follow the selection")
    selection.strings.fill(true);
    CHECK(std::get<NotePractice>(buildExercise(selection).value()).sets.size() == 6);
 }
+
+TEST_CASE("exercises are described by everything that affects their difficulty")
+{
+   PracticeSelection selection;
+   CHECK(describeExercise(selection).empty());
+   selection.root = 3;
+   selection.scale = 0;
+   CHECK(describeExercise(selection) == "Eb major");
+
+   selection.mode = PracticeMode::STRINGS;
+   selection.strings = {true, true};
+   selection.sharps = true;
+   CHECK(describeExercise(selection) == "Strings E, A + sharps");
+
+   selection.mode = PracticeMode::CHORDS;
+   selection.chord_qualities.at(0) = true;
+   selection.chord_positions.at(4) = true;
+   selection.top_three_strings = true;
+   CHECK(describeExercise(selection) == "Major chords in V, top 3 strings");
+}

@@ -50,7 +50,9 @@ private:
 
    void showAudioSetup();
    void showPracticeSetup();
-   void startExercise(Exercise exercise);
+   // The name identifies the exercise in the list of best scores.
+   void startExercise(Exercise exercise, std::string name);
+   void restartExercise();
    // Shows the summary, or the practice setup after a very short session.
    void finishExercise();
    void saveSettings() const;
@@ -80,6 +82,7 @@ private:
 
    PracticeHistory m_history;
    PracticeSession m_session; // uses m_history
+   std::string m_exercise_name;
    DetectionChannel m_channel;
    AudioProcessor m_audio_processor; // uses m_channel
 

@@ -31,6 +31,14 @@ public:
       INCORRECT
    };
 
+   // Only sprints have a countdown and an end.
+   enum class Phase
+   {
+      COUNTDOWN,
+      PLAYING,
+      FINISHED
+   };
+
    // The history must outlive the session.
    PracticeSession(std::mt19937::result_type seed, PracticeHistory& history);
 
@@ -42,6 +50,11 @@ public:
    // Counts as playing the shown notes correctly, but the answer is not
    // recorded.
    bool cheat(TimePoint now);
+
+   Phase phase(TimePoint now) const;
+   bool isSprint() const { return m_sprint_start.has_value(); }
+   float secondsUntilStart(TimePoint now) const;
+   float secondsLeft(TimePoint now) const;
 
    // The notes the player has to play; empty in freeplay.
    std::vector<NoteOctave> target() const;
@@ -89,6 +102,7 @@ private:
    std::mt19937 m_random;
    PracticeHistory& m_history;
    PracticeOptions m_options;
+   std::optional<TimePoint> m_sprint_start; // the end of the countdown
 
    Exercise m_exercise;
    std::string m_title;

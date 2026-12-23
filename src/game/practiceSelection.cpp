@@ -134,6 +134,19 @@ Freeplay buildFreeplay(const PracticeSelection& selection)
    };
 }
 
+std::string joinSelected(std::span<const bool> flags, auto label)
+{
+   std::string out;
+   for (std::size_t i = 0; i < flags.size(); ++i)
+   {
+      if (flags[i])
+      {
+         out += (out.empty() ? "" : ", ") + std::string{label(i)};
+      }
+   }
+   return out;
+}
+
 // The file has one "key value..." entry per line; lists hold selected indices.
 
 void readFlags(std::istream& line, std::span<bool> flags)
@@ -243,6 +256,37 @@ std::optional<Exercise> buildExercise(const PracticeSelection& selection)
       }
       return practice;
    }
+   }
+   std::unreachable();
+}
+
+std::string describeExercise(const PracticeSelection& selection)
+{
+   if (selectionCount(selection) == 0)
+   {
+      return "";
+   }
+   const auto position_name = [](std::size_t i) { return FRET_POSITION_NAMES.at(i); };
+   const auto string_name = [](std::size_t i) { return STRING_NAMES.at(i); };
+   const auto quality_name = [](std::size_t i) {
+      return chordQualityButtonLabel(allChordQualities()[i]);
+   };
+   const std::string accidentals = std::string{selection.sharps ? " + sharps" : ""}
+      + (selection.flats ? " + flats" : "");
+   switch (selection.mode)
+   {
+   case PracticeMode::SCALES:
+   case PracticeMode::FREEPLAY:
+      return scaleName(
+         ROOT_NOTES.at(selection.root.value()), SCALES.at(selection.scale.value()));
+   case PracticeMode::POSITIONS:
+      return "Positions " + joinSelected(selection.positions, position_name) + accidentals;
+   case PracticeMode::STRINGS:
+      return "Strings " + joinSelected(selection.strings, string_name) + accidentals;
+   case PracticeMode::CHORDS:
+      return joinSelected(selection.chord_qualities, quality_name) + " chords in "
+         + joinSelected(selection.chord_positions, position_name)
+         + (selection.top_three_strings ? ", top 3 strings" : "");
    }
    std::unreachable();
 }

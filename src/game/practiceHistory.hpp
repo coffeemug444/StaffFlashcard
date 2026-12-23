@@ -7,8 +7,8 @@
 #include <string>
 #include <vector>
 
-// Remembers how quickly the player answers each note or chord. Items are
-// identified by name, such as "Bb2" or "G major".
+// Remembers how quickly the player answers each note or chord, and the best
+// sprint scores. Items are identified by name, such as "Bb2" or "G major".
 class PracticeHistory
 {
 public:
@@ -22,6 +22,10 @@ public:
    // times as often as typical ones, quick ones down to half as often.
    std::vector<double> weights(std::span<const std::string> items) const;
 
+   std::optional<int> bestScore(const std::string& exercise) const;
+   // Returns whether this is a new best.
+   bool recordScore(const std::string& exercise, int score);
+
    // Invalid lines are ignored.
    void read(std::istream& in);
    void write(std::ostream& out) const;
@@ -34,4 +38,5 @@ private:
    };
 
    std::map<std::string, Times> m_times;
+   std::map<std::string, int> m_best_scores;
 };

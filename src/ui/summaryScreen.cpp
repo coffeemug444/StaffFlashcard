@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <string_view>
 #include <utility>
 
 namespace
@@ -66,18 +67,25 @@ SummaryScreen::SummaryScreen(
    m_again_button.setPosition({LEFT + WIDTH - BUTTON_SIZE.x, FOOTER_TOP});
 }
 
-void SummaryScreen::show(const std::string& title, SessionSummary summary, bool chords)
+void SummaryScreen::show(
+   const std::string& title,
+   const std::string& remark,
+   SessionSummary summary,
+   bool chords)
 {
    m_summary = std::move(summary);
    m_chords = chords;
 
    m_title.setString(title);
    m_title.placeLeft(LEFT, TITLE_TOP);
-   m_subtitle.setString(std::format(
-      "{} {} answered, {:.1f} seconds on average",
-      m_summary.answers,
-      chords ? "chords" : "notes",
-      m_summary.average_seconds));
+   const std::string_view unit = chords ? "chord" : "note";
+   std::string subtitle = std::format(
+      "{} {}{} answered", m_summary.answers, unit, m_summary.answers == 1 ? "" : "s");
+   if (m_summary.answers > 0)
+   {
+      subtitle += std::format(", {:.1f} seconds on average", m_summary.average_seconds);
+   }
+   m_subtitle.setString(subtitle + ". " + remark);
    m_subtitle.placeLeft(LEFT, SUBTITLE_TOP);
 
    const ListLayout& layout = chords ? CHORD_LIST : NOTE_LIST;
@@ -128,7 +136,10 @@ void SummaryScreen::draw(sf::RenderTarget& target, sf::RenderStates states) cons
    {
       drawHeatmap(target);
    }
-   target.draw(m_list_title, states);
+   if (not m_list.empty())
+   {
+      target.draw(m_list_title, states);
+   }
    for (const ui::Label& label : m_list)
    {
       target.draw(label, states);

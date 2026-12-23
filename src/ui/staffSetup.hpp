@@ -19,7 +19,8 @@ class StaffSetup : public Interactive
 public:
    struct Callbacks
    {
-      std::function<void(Exercise)> start;
+      // Receives the exercise and its name from describeExercise().
+      std::function<void(Exercise, std::string)> start;
       std::function<void()> back;
       std::function<void(const PracticeSelection&)> selection_changed;
       std::function<void(const PracticeOptions&)> options_changed;
@@ -73,6 +74,7 @@ private:
    Checkbox m_flats;
    Checkbox m_top_three_strings;
    Checkbox m_smart;
+   Checkbox m_sprint;
    Button m_back_button;
    Button m_start_button;
 

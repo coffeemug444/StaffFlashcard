@@ -42,6 +42,10 @@ TEST_CASE("the history survives a round trip and ignores damaged lines")
    PracticeHistory history;
    history.recordAnswer("G major", 2.5f);
    std::stringstream file;
+   CHECK(history.recordScore("Strings E, A", 12));
+   CHECK_FALSE(history.recordScore("Strings E, A", 12));
+   CHECK_FALSE(history.recordScore("nothing", 0));
+   file << "best x A\nbest -3 A\nbest 4\n";
    file << "time nan 2 A2\ntime -1 2 A2\ntime 3 0 A2\ntime 3 2\nnonsense\n\n";
    history.write(file);
 
@@ -49,6 +53,8 @@ TEST_CASE("the history survives a round trip and ignores damaged lines")
    loaded.read(file);
    CHECK(loaded.averageSeconds("G major") == 2.5f);
    CHECK_FALSE(loaded.averageSeconds("A2").has_value());
+   CHECK(loaded.bestScore("Strings E, A") == 12);
+   CHECK_FALSE(loaded.bestScore("A").has_value());
 }
 
 TEST_CASE("smart practice asks for slow notes more often without repeating them")
@@ -122,4 +128,36 @@ TEST_CASE("the summary averages by item and by place")
    REQUIRE(summary.places.size() == 1);
    CHECK(summary.places.front().seconds == doctest::Approx(3.0));
    CHECK(summarise({}).answers == 0);
+}
+
+TEST_CASE("a sprint counts down, runs for a minute and never reveals")
+{
+   using Phase = PracticeSession::Phase;
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   const PracticeSession::TimePoint start{};
+   const std::vector<NoteOctave> notes = {{Note::E, 0}, {Note::A, 0}};
+   session.start(NotePractice{{{.name = "", .notes = notes}}}, start, {.sprint = true});
+
+   CHECK(session.phase(start + 2900ms) == Phase::COUNTDOWN);
+   CHECK(session.secondsUntilStart(start + 1500ms) == doctest::Approx(1.5));
+   for (int i = 0; i < 5; ++i)
+   {
+      CHECK_FALSE(session.handleDetection(session.target(), start + 2900ms));
+   }
+   CHECK(session.feedbackIntensity(start + 2900ms) == 0.f);
+
+   CHECK(session.phase(start + 3s) == Phase::PLAYING);
+   CHECK(session.secondsLeft(start + 13s) == doctest::Approx(50.0));
+   CHECK_FALSE(session.isRevealed(start + 30s));
+   while (not session.handleDetection(session.target(), start + 5s)) {}
+   CHECK(session.answers().front().seconds == doctest::Approx(2.0));
+
+   CHECK(session.phase(start + 63s) == Phase::FINISHED);
+   CHECK_FALSE(session.handleDetection(session.target(), start + 63s));
+
+   session.start(session.exercise(), start);
+   CHECK(session.phase(start + 1h) == Phase::PLAYING);
+   session.start(Freeplay{}, start, {.sprint = true});
+   CHECK(session.phase(start) == Phase::PLAYING);
 }

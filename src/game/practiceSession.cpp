@@ -18,6 +18,9 @@ constexpr Milliseconds FEEDBACK_FADE = 220ms;
 
 constexpr std::chrono::duration<float> REVEAL_DELAY = 5s;
 
+constexpr auto SPRINT_COUNTDOWN = 3s;
+constexpr auto SPRINT_DURATION = 60s;
+
 constexpr std::size_t RECENT_COUNT = 3;
 // Small selections may not contain a target that satisfies every preference.
 constexpr int MAX_CHOICE_ATTEMPTS = 500;
@@ -73,11 +76,21 @@ void PracticeSession::start(Exercise exercise, TimePoint now, PracticeOptions op
    m_places.clear();
    m_recent_notes.clear();
    m_recent_chords.clear();
-   chooseTarget(now);
+
+   m_sprint_start.reset();
+   if (options.sprint and not std::holds_alternative<Freeplay>(m_exercise))
+   {
+      m_sprint_start = now + SPRINT_COUNTDOWN;
+   }
+   chooseTarget(m_sprint_start.value_or(now));
 }
 
 bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, TimePoint now)
 {
+   if (phase(now) != Phase::PLAYING)
+   {
+      return false;
+   }
    if (const auto* freeplay = std::get_if<Freeplay>(&m_exercise))
    {
       showFreeplayNote(*freeplay, detected, now);
@@ -119,6 +132,33 @@ bool PracticeSession::cheat(TimePoint now)
    return handleDetection(target(), now);
 }
 
+PracticeSession::Phase PracticeSession::phase(TimePoint now) const
+{
+   if (not m_sprint_start.has_value())
+   {
+      return Phase::PLAYING;
+   }
+   if (now < *m_sprint_start)
+   {
+      return Phase::COUNTDOWN;
+   }
+   return now < *m_sprint_start + SPRINT_DURATION ? Phase::PLAYING : Phase::FINISHED;
+}
+
+float PracticeSession::secondsUntilStart(TimePoint now) const
+{
+   const std::chrono::duration<float> remaining = m_sprint_start.value_or(now) - now;
+   return std::max(remaining.count(), 0.f);
+}
+
+float PracticeSession::secondsLeft(TimePoint now) const
+{
+   const std::chrono::duration<float> remaining =
+      m_sprint_start.value_or(now) + SPRINT_DURATION - now;
+   return std::clamp(
+      remaining.count(), 0.f, std::chrono::duration<float>{SPRINT_DURATION}.count());
+}
+
 std::vector<NoteOctave> PracticeSession::target() const
 {
    std::vector<NoteOctave> out;
@@ -141,7 +181,7 @@ float PracticeSession::feedbackIntensity(TimePoint now) const
 
 float PracticeSession::revealSeconds(TimePoint now) const
 {
-   if (m_places.empty())
+   if (m_places.empty() or isSprint())
    {
       return 0.f;
    }

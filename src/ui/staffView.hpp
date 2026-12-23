@@ -20,6 +20,10 @@ public:
 
 private:
    static void drawTexts(sf::RenderTarget& target, const PracticeSession& session);
+   static void drawSprint(
+      sf::RenderTarget& target,
+      const PracticeSession& session,
+      PracticeSession::TimePoint now);
    static void drawReveal(
       sf::RenderTarget& target,
       const PracticeSession& session,
