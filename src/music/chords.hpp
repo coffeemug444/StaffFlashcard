@@ -1,5 +1,6 @@
 #pragma once
 
+#include "music/fretboard.hpp"
 #include "music/note.hpp"
 
 #include <span>
@@ -28,8 +29,12 @@ struct ChordSet
 {
    std::string name;
    std::string detail;
+   std::vector<int> strings{}; // the string of each note, in every chord below
    std::vector<Chord> chords;
 };
+
+// Where to play each note of one of the set's chords.
+std::vector<FretPlace> fingeringOf(const Chord& chord, const ChordSet& set);
 
 std::span<const ChordQuality> allChordQualities();
 

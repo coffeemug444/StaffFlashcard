@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/noteDetector.hpp"
 #include "music/note.hpp"
 
 #include <cstdint>
@@ -20,14 +21,20 @@ public:
 
    // Main thread.
    void setTarget(std::vector<NoteOctave> notes);
+   // The recognised notes of each window that had any.
    std::vector<std::vector<NoteOctave>> takeDetections();
+   // The result for the most recent window, whatever the target was.
+   Detection latest() const;
+   // Call this while not recording.
+   void clearLatest();
 
    // Audio thread.
    Target target() const;
-   void addDetection(std::uint64_t generation, std::vector<NoteOctave> notes);
+   void addDetection(std::uint64_t generation, Detection detection);
 
 private:
    mutable std::mutex m_mutex;
    Target m_target;
    std::vector<std::vector<NoteOctave>> m_detections;
+   Detection m_latest;
 };

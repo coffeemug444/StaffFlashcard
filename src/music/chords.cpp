@@ -146,6 +146,21 @@ void collectVoicings(
 
 } // namespace
 
+std::vector<FretPlace> fingeringOf(const Chord& chord, const ChordSet& set)
+{
+   bs_assert(chord.size() == set.strings.size(), "The chord does not belong to the set");
+   std::vector<FretPlace> places;
+   for (std::size_t i = 0; i < chord.size(); ++i)
+   {
+      const int string = set.strings.at(i);
+      places.push_back({
+         .string = string,
+         .fret = noteOctaveIndex(chord.at(i)) - pitchAtFret(string, 0),
+      });
+   }
+   return places;
+}
+
 std::span<const ChordQuality> allChordQualities()
 {
    return QUALITY_ORDER;
@@ -210,6 +225,7 @@ std::vector<ChordSet> generateChordSets(
             .name = name,
             .detail = std::string{FRET_POSITION_NAMES.at(position - 1)} + " - "
                       + stringSetLabel(string_set),
+            .strings = string_set,
             .chords = std::move(chords),
          });
       }

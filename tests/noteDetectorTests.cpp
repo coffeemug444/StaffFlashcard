@@ -62,7 +62,7 @@ std::vector<NoteOctave> detectStable(
    NoteDetector detector;
    detector.analyse(window, target);
    detector.analyse(window, target);
-   return detector.analyse(window, target);
+   return detector.analyse(window, target).notes;
 }
 
 } // namespace
@@ -71,7 +71,7 @@ TEST_CASE("silence is not a note")
 {
    const std::vector<std::int16_t> silence(NoteDetector::WINDOW_SAMPLES, 0);
    NoteDetector detector;
-   CHECK(detector.analyse(silence, {}).empty());
+   CHECK(detector.analyse(silence, {}).notes.empty());
 }
 
 TEST_CASE("single notes are detected with their octave across the fretboard")
@@ -81,7 +81,7 @@ TEST_CASE("single notes are detected with their octave across the fretboard")
       const NoteOctave note = noteAtIndex(pitch, chromaticNote((pitch + 7) % 12));
       const std::array played = {note};
       NoteDetector detector;
-      const std::vector<NoteOctave> detected = detector.analyse(synthesise(played), played);
+      const std::vector<NoteOctave> detected = detector.analyse(synthesise(played), played).notes;
       CHECK_MESSAGE(detected == std::vector{note}, describe(played));
    }
 }
@@ -118,9 +118,36 @@ TEST_CASE("a chord is reported only once it is stable")
    const Chord chord = {{Note::G, 1}, {Note::C, 1}, {Note::E, 2}};
    const std::vector<std::int16_t> window = synthesise(chord);
    NoteDetector detector;
-   CHECK(detector.analyse(window, chord).empty());
-   CHECK(detector.analyse(window, chord).empty());
-   CHECK_FALSE(detector.analyse(window, chord).empty());
+   CHECK(detector.analyse(window, chord).notes.empty());
+   CHECK(detector.analyse(window, chord).notes.empty());
+   CHECK_FALSE(detector.analyse(window, chord).notes.empty());
    detector.reset();
-   CHECK(detector.analyse(window, chord).empty());
+   CHECK(detector.analyse(window, chord).notes.empty());
+}
+
+TEST_CASE("a lone note is reported even when a chord is the target")
+{
+   const Chord chord = {{Note::G, 1}, {Note::C, 1}, {Note::E, 2}};
+   const std::array low_e = {NoteOctave{Note::E, 0}};
+   NoteDetector detector;
+   CHECK(detector.analyse(synthesise(low_e), chord).lone_note == low_e.front());
+   CHECK_FALSE(detector.analyse(synthesise(chord), chord).lone_note.has_value());
+}
+
+TEST_CASE("the tuning offset is measured in cents")
+{
+   for (int pitch = 0; pitch <= 36; pitch += 4)
+   {
+      const std::array played = {noteAtIndex(pitch, chromaticNote((pitch + 7) % 12))};
+      // High notes that are far out of tune are not recognised.
+      const double furthest = pitch <= 24 ? 30.0 : 12.0;
+      for (const double cents : {-furthest, -5.0, 0.0, 5.0, furthest})
+      {
+         CAPTURE(pitch);
+         CAPTURE(cents);
+         NoteDetector detector;
+         const float measured = detector.analyse(synthesise(played, cents), played).cents;
+         CHECK(std::abs(measured - cents) < 2.0);
+      }
+   }
 }

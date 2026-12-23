@@ -178,12 +178,25 @@ TEST_CASE("the detection channel drops detections for an old target")
    channel.setTarget(note);
    const DetectionChannel::Target old_target = channel.target();
    CHECK(old_target.notes == note);
-   channel.addDetection(old_target.generation, note);
+   channel.addDetection(old_target.generation, {.notes = note});
    CHECK(channel.takeDetections().size() == 1);
    CHECK(channel.takeDetections().empty());
 
-   channel.addDetection(old_target.generation, note);
+   channel.addDetection(old_target.generation, {.notes = note});
    channel.setTarget(note);
-   channel.addDetection(old_target.generation, note);
+   channel.addDetection(old_target.generation, {.notes = note});
    CHECK(channel.takeDetections().empty());
+}
+
+TEST_CASE("the detection channel always has the latest input level")
+{
+   DetectionChannel channel;
+   channel.setTarget({{Note::E, 0}});
+   const std::uint64_t old_generation = channel.target().generation;
+   channel.setTarget({{Note::F, 0}});
+   channel.addDetection(old_generation, {.level = 0.5f});
+   CHECK(channel.latest().level == 0.5f);
+   CHECK(channel.takeDetections().empty());
+   channel.clearLatest();
+   CHECK(channel.latest().level == 0.f);
 }

@@ -105,7 +105,7 @@ bool completesTarget(
         start += HOP_SAMPLES)
    {
       const std::vector<NoteOctave> detected =
-         detector.analyse(recording.subspan(start, NoteDetector::WINDOW_SAMPLES), target);
+         detector.analyse(recording.subspan(start, NoteDetector::WINDOW_SAMPLES), target).notes;
       if (detected.empty())
       {
          continue;

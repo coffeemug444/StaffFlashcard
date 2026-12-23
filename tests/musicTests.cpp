@@ -200,3 +200,30 @@ TEST_CASE("chord voicings contain each chord tone once within the position")
    const std::array<int, 2> two_strings = {4, 5};
    CHECK(generateChordSets(Note::C, ChordQuality::MAJOR, ALL_POSITIONS, two_strings).empty());
 }
+
+TEST_CASE("fingerings and note places produce the right pitch")
+{
+   const std::vector<int> positions = {1, 5, 9};
+   const std::vector<int> strings = {0, 1, 2, 3, 4, 5};
+   for (const ChordQuality quality : allChordQualities())
+   {
+      for (const ChordSet& set : generateChordSets(Note::C, quality, positions, strings))
+      {
+         for (const Chord& chord : set.chords)
+         {
+            const std::vector<FretPlace> places = fingeringOf(chord, set);
+            REQUIRE(places.size() == chord.size());
+            for (std::size_t i = 0; i < chord.size(); ++i)
+            {
+               CHECK(places.at(i).fret >= 0);
+               CHECK(pitchAtFret(places.at(i).string, places.at(i).fret)
+                     == noteOctaveIndex(chord.at(i)));
+               CHECK((places.at(i).fret > HIGHEST_FRET
+                      or std::ranges::contains(placesOfNote(chord.at(i)), places.at(i))));
+            }
+         }
+      }
+   }
+   CHECK(placesOfNote({Note::E, 0}) == std::vector{FretPlace{.string = 0, .fret = 0}});
+   CHECK(placesOfNote({Note::E, 2}).size() == 3);
+}

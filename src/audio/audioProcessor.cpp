@@ -1,7 +1,6 @@
 #include "audioProcessor.hpp"
 
 #include <iterator>
-#include <utility>
 
 namespace
 {
@@ -30,6 +29,11 @@ bool AudioProcessor::onStart()
    return true;
 }
 
+void AudioProcessor::onStop()
+{
+   m_channel.clearLatest();
+}
+
 bool AudioProcessor::onProcessSamples(const std::int16_t* samples, std::size_t sample_count)
 {
    m_buffer.insert(m_buffer.end(), samples, std::next(samples, sample_count));
@@ -45,10 +49,6 @@ bool AudioProcessor::onProcessSamples(const std::int16_t* samples, std::size_t s
    m_buffer.erase(m_buffer.begin(), std::next(m_buffer.begin(), excess));
 
    const DetectionChannel::Target target = m_channel.target();
-   std::vector<NoteOctave> detected = m_detector.analyse(m_buffer, target.notes);
-   if (not detected.empty())
-   {
-      m_channel.addDetection(target.generation, std::move(detected));
-   }
+   m_channel.addDetection(target.generation, m_detector.analyse(m_buffer, target.notes));
    return true;
 }

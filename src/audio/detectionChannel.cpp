@@ -22,11 +22,24 @@ DetectionChannel::Target DetectionChannel::target() const
    return m_target;
 }
 
-void DetectionChannel::addDetection(std::uint64_t generation, std::vector<NoteOctave> notes)
+Detection DetectionChannel::latest() const
 {
    const std::scoped_lock lock{m_mutex};
-   if (generation == m_target.generation)
+   return m_latest;
+}
+
+void DetectionChannel::clearLatest()
+{
+   const std::scoped_lock lock{m_mutex};
+   m_latest = {};
+}
+
+void DetectionChannel::addDetection(std::uint64_t generation, Detection detection)
+{
+   const std::scoped_lock lock{m_mutex};
+   if (generation == m_target.generation and not detection.notes.empty())
    {
-      m_detections.push_back(std::move(notes));
+      m_detections.push_back(detection.notes);
    }
+   m_latest = std::move(detection);
 }

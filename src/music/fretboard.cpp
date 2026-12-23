@@ -6,7 +6,6 @@ namespace
 {
 
 constexpr int FRETS_PER_POSITION = 4;
-constexpr int HIGHEST_STRING_FRET = 12;
 
 constexpr std::array<NoteOctave, STRING_COUNT> OPEN_STRINGS = {{
    {Note::E, 0}, {Note::A, 0}, {Note::D, 0}, {Note::G, 1}, {Note::B, 1}, {Note::E, 2},
@@ -66,10 +65,24 @@ std::optional<int> fretOfNote(NoteOctave note, int position)
    return std::nullopt;
 }
 
+std::vector<FretPlace> placesOfNote(NoteOctave note)
+{
+   std::vector<FretPlace> places;
+   for (int string = 0; string < STRING_COUNT; ++string)
+   {
+      const int fret = noteOctaveIndex(note) - pitchAtFret(string, 0);
+      if (fret >= 0 and fret <= HIGHEST_FRET)
+      {
+         places.push_back({.string = string, .fret = fret});
+      }
+   }
+   return places;
+}
+
 std::vector<NoteOctave> noteOctavesForString(int string)
 {
    std::vector<NoteOctave> out;
-   for (int fret = 0; fret <= HIGHEST_STRING_FRET; ++fret)
+   for (int fret = 0; fret <= HIGHEST_FRET; ++fret)
    {
       appendSpellings(out, pitchAtFret(string, fret));
    }

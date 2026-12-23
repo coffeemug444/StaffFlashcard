@@ -18,8 +18,10 @@ public:
    ~AudioProcessor() override;
 
 private:
-   // onStart runs before recording begins; onProcessSamples on the audio thread.
+   // onStart and onStop run while not recording; onProcessSamples on the audio
+   // thread.
    bool onStart() override;
+   void onStop() override;
    bool onProcessSamples(const std::int16_t* samples, std::size_t sample_count) override;
 
    DetectionChannel& m_channel;

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <limits>
 #include <numbers>
 #include <utility>
@@ -172,7 +173,7 @@ double scoreNote(const BinArray<double>& powers, int bin)
    return score;
 }
 
-std::vector<NoteOctave> detectSingleNote(const BinArray<double>& powers)
+std::optional<NoteOctave> detectSingleNote(const BinArray<double>& powers)
 {
    int best_bin = 0;
    double best = -std::numeric_limits<double>::infinity();
@@ -205,7 +206,7 @@ std::vector<NoteOctave> detectSingleNote(const BinArray<double>& powers)
       second_best);
 #endif
 
-   return accepted ? std::vector{note} : std::vector<NoteOctave>{};
+   return accepted ? std::optional{note} : std::nullopt;
 }
 
 // Partials of a guitar note whose equal-tempered bin is close to the harmonic
@@ -369,6 +370,47 @@ std::vector<NoteOctave> detectChord(
    return detected;
 }
 
+// Measures how fast the note's phase drifts from the equal-tempered pitch,
+// averaged over short overlapping frames.
+float measureCents(std::span<const std::int16_t> samples, NoteOctave note)
+{
+   constexpr double PERIODS_PER_FRAME = 12.0;
+   const double frequency = binFrequency(binOfNote(note));
+   const double omega = 2.0 * std::numbers::pi * frequency / SAMPLE_RATE_HZ;
+   const auto frame_size =
+      static_cast<std::size_t>(PERIODS_PER_FRAME * SAMPLE_RATE_HZ / frequency);
+   const std::size_t hop = frame_size / 3;
+
+   std::complex<double> previous;
+   std::complex<double> drift;
+   for (std::size_t start = 0; start + frame_size <= samples.size(); start += hop)
+   {
+      std::complex<double> sum;
+      for (std::size_t i = 0; i < frame_size; ++i)
+      {
+         const double phase = 2.0 * std::numbers::pi * static_cast<double>(i)
+            / static_cast<double>(frame_size - 1);
+         sum += std::polar(
+            samples[start + i] * (1.0 - std::cos(phase)),
+            -omega * static_cast<double>(start + i));
+      }
+      drift += sum * std::conj(previous);
+      previous = sum;
+   }
+   const double relative_offset = std::arg(drift) / (static_cast<double>(hop) * omega);
+   return static_cast<float>(100.0 * SEMITONES * std::log2(1.0 + relative_offset));
+}
+
+float measureLevel(double signal_power)
+{
+   constexpr double QUIET_DECIBELS = -55.0;
+   constexpr double LOUD_DECIBELS = -12.0;
+   constexpr double FULL_SCALE = 32768.0;
+   const double decibels = 10.0 * std::log10(signal_power / (FULL_SCALE * FULL_SCALE));
+   return static_cast<float>(std::clamp(
+      (decibels - QUIET_DECIBELS) / (LOUD_DECIBELS - QUIET_DECIBELS), 0.0, 1.0));
+}
+
 } // namespace
 
 NoteDetector::NoteDetector()
@@ -376,25 +418,45 @@ NoteDetector::NoteDetector()
 {
 }
 
-std::vector<NoteOctave> NoteDetector::analyse(
+Detection NoteDetector::analyse(
    std::span<const std::int16_t> window,
    std::span<const NoteOctave> target)
 {
    bs_assert(window.size() == WINDOW_SAMPLES, "Unexpected analysis window size");
 
-   if (prepareSamples(window, m_windowed_samples) < SILENCE_POWER_THRESHOLD)
+   const double signal_power = prepareSamples(window, m_windowed_samples);
+   if (signal_power < SILENCE_POWER_THRESHOLD)
    {
       reset();
       return {};
    }
 
    const BinArray<double> powers = measurePowers(m_windowed_samples);
+   const std::optional<NoteOctave> single = detectSingleNote(powers);
+
+   Detection detection;
+   detection.level = measureLevel(signal_power);
+   if (single.has_value())
+   {
+      detection.cents = measureCents(window, *single);
+      const double power = powerAt(powers, binOfNote(*single));
+      if (findExtraNotes(powers, std::array{*single}, power).empty())
+      {
+         detection.lone_note = single;
+      }
+   }
+
    if (target.size() > 1)
    {
-      return stabiliseChord(detectChord(powers, target));
+      detection.notes = stabiliseChord(detectChord(powers, target));
+      return detection;
    }
    reset();
-   return detectSingleNote(powers);
+   if (single.has_value())
+   {
+      detection.notes = {*single};
+   }
+   return detection;
 }
 
 void NoteDetector::reset()
