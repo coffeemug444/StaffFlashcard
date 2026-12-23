@@ -36,9 +36,6 @@ inline constexpr std::array<ScaleSpec, 4> SCALES = {{
    {Key::MINOR_PENTATONIC, "Minor Pentatonic", "minor pentatonic"},
 }};
 
-inline constexpr std::array<std::string_view, STRING_COUNT> STRING_NAMES = {
-   "E", "A", "D", "G", "B", "e"};
-
 // Everything chosen on the setup screen. Choices of inactive modes are kept.
 struct PracticeSelection
 {

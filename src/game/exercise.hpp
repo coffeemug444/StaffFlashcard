@@ -14,7 +14,9 @@ struct NoteSet
    std::string name;
    std::vector<NoteOctave> notes;
    // Set when the notes come from one fret position (1-based).
-   std::optional<int> position;
+   std::optional<int> position{};
+   // Set when the notes come from one string.
+   std::optional<int> string{};
 };
 
 struct NotePractice

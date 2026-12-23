@@ -64,7 +64,6 @@ NotePractice buildScalePractice(const PracticeSelection& selection)
    return {.sets = {{
       .name = scaleName(root, scale),
       .notes = noteOctavesForKey(root, scale.key),
-      .position = std::nullopt,
    }}};
 }
 
@@ -92,7 +91,7 @@ NotePractice buildStringPractice(const PracticeSelection& selection)
          practice.sets.push_back({
             .name = std::string{STRING_NAMES.at(string)},
             .notes = filterAccidentals(selection, noteOctavesForString(string)),
-            .position = std::nullopt,
+            .string = string,
          });
       }
    }

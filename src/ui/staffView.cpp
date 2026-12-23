@@ -3,6 +3,7 @@
 #include "bs_assert.hpp"
 #include "music/glyphs.hpp"
 #include "ui/canvas.hpp"
+#include "ui/fretboardView.hpp"
 #include "ui/text.hpp"
 #include "ui/theme.hpp"
 
@@ -46,6 +47,9 @@ constexpr float TITLE_TOP = 26.f;
 constexpr float DETAIL_TOP = 54.f;
 constexpr float HINT_TOP = 584.f;
 constexpr float SECOND_HINT_TOP = 606.f;
+
+constexpr sf::FloatRect FRETBOARD_AREA{{170.f, 466.f}, {620.f, 112.f}};
+constexpr float REVEAL_FADE_SECONDS = 0.4f;
 
 constexpr float GHOST_ALPHA = 90.f;
 constexpr sf::Vector2f GLOW_TEXTURE_SIZE{200.f, 180.f};
@@ -242,6 +246,7 @@ void StaffView::draw(
 {
    drawTexts(target, session);
    drawStaff(target, session.exercise());
+   drawReveal(target, session, now);
    if (session.notes().empty())
    {
       return;
@@ -282,6 +287,24 @@ void StaffView::drawTexts(sf::RenderTarget& target, const PracticeSession& sessi
    draw(session.detail(), 14.f, DETAIL_TOP, &Theme::text_muted, false);
    draw(hintFor(session.exercise()), 15.f, HINT_TOP, &Theme::text_secondary, false);
    draw("Backspace: change setup", 13.f, SECOND_HINT_TOP, &Theme::text_muted, false);
+}
+
+void StaffView::drawReveal(
+   sf::RenderTarget& target,
+   const PracticeSession& session,
+   PracticeSession::TimePoint now)
+{
+   if (not session.isRevealed(now))
+   {
+      return;
+   }
+   std::vector<ui::FretMarker> markers;
+   for (const FretPlace& place : session.places())
+   {
+      markers.push_back({.place = place, .color = theme::current().marker});
+   }
+   const float opacity = std::min(session.revealSeconds(now) / REVEAL_FADE_SECONDS, 1.f);
+   ui::drawFretboard(target, FRETBOARD_AREA, markers, opacity);
 }
 
 void StaffView::drawStaff(sf::RenderTarget& target, const Exercise& exercise)

@@ -113,7 +113,7 @@ TEST_CASE("a selection with a single target does not hang")
    const Chord chord = {{Note::C, 1}, {Note::E, 2}, {Note::G, 2}};
    for (const Exercise& exercise :
         {Exercise{NotePractice{{{.name = "", .notes = {{Note::A, 0}}, .position = 1}}}},
-         Exercise{ChordPractice{{{.name = "", .detail = "", .chords = {chord}}}}}})
+         Exercise{ChordPractice{{{.name = "", .detail = "", .strings = {3, 4, 5}, .chords = {chord}}}}}})
    {
       session.start(exercise, START);
       session.cheat(AFTER_TIMEOUT);
@@ -126,7 +126,7 @@ TEST_CASE("partly correct chords highlight the matching notes only")
 {
    const Chord chord = {{Note::C, 1}, {Note::E, 2}, {Note::G, 2}};
    PracticeSession session{1};
-   session.start(ChordPractice{{{.name = "", .detail = "", .chords = {chord}}}}, START);
+   session.start(ChordPractice{{{.name = "", .detail = "", .strings = {3, 4, 5}, .chords = {chord}}}}, START);
    const std::array<NoteOctave, 2> heard = {{{Note::E, 2}, {Note::Gs, 2}}};
    session.handleDetection(heard, AFTER_TIMEOUT);
    CHECK(session.matchedNotes() == std::vector<NoteOctave>{{Note::E, 2}});
@@ -199,4 +199,22 @@ TEST_CASE("the detection channel always has the latest input level")
    CHECK(channel.takeDetections().empty());
    channel.clearLatest();
    CHECK(channel.latest().level == 0.f);
+}
+
+TEST_CASE("the places to play are revealed after five seconds")
+{
+   PracticeSession session{1};
+   session.start(
+      NotePractice{{{.name = "", .notes = {{Note::E, 2}}, .string = 4}}}, START);
+   CHECK(session.places() == std::vector{FretPlace{.string = 4, .fret = 5}});
+   CHECK_FALSE(session.isRevealed(START + 5s));
+   CHECK(session.isRevealed(START + 5100ms));
+
+   session.start(
+      NotePractice{{{.name = "", .notes = {{Note::E, 2}}, .position = 1}}}, START + 10s);
+   CHECK(session.places() == std::vector{FretPlace{.string = 5, .fret = 0}});
+   CHECK_FALSE(session.isRevealed(START + 11s));
+
+   session.start(Freeplay{}, START);
+   CHECK_FALSE(session.isRevealed(START + 60s));
 }

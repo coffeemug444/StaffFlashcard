@@ -43,6 +43,13 @@ struct Theme
    sf::Color glow;
    sf::Color ghost;
 
+   // The fretboard.
+   sf::Color board;
+   sf::Color fret;
+   sf::Color string;
+   sf::Color inlay;
+   sf::Color marker;
+
    ButtonColors disabled;
    ButtonPalette standard;
    ButtonPalette primary;

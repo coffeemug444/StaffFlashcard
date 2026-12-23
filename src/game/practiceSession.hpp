@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/exercise.hpp"
+#include "music/fretboard.hpp"
 #include "music/note.hpp"
 #include "music/scales.hpp"
 
@@ -46,6 +47,13 @@ public:
    const std::string& detail() const { return m_detail; }
    const std::vector<SpelledNote>& notes() const { return m_notes; }
 
+   // Where the shown notes can be played within the exercise.
+   const std::vector<FretPlace>& places() const { return m_places; }
+   // Whether the player has been stuck for long enough to be shown the places.
+   bool isRevealed(TimePoint now) const { return revealSeconds(now) > 0.f; }
+   // The time since the places were revealed.
+   float revealSeconds(TimePoint now) const;
+
    Feedback feedback() const { return m_feedback; }
    // Fades from 1 to 0 after the last detection.
    float feedbackIntensity(TimePoint now) const;
@@ -73,6 +81,8 @@ private:
    std::string m_title;
    std::string m_detail;
    std::vector<SpelledNote> m_notes;
+   std::vector<FretPlace> m_places;
+   TimePoint m_target_time;
 
    // Most recent first.
    std::deque<NoteOctave> m_recent_notes;

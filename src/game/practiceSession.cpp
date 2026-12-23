@@ -1,7 +1,6 @@
 #include "practiceSession.hpp"
 
 #include "bs_assert.hpp"
-#include "music/fretboard.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -16,6 +15,8 @@ constexpr auto NEW_TARGET_TIMEOUT = 500ms;
 constexpr int CORRECT_GUESSES_TO_ADVANCE = 3;
 constexpr Milliseconds FEEDBACK_HOLD = 120ms;
 constexpr Milliseconds FEEDBACK_FADE = 220ms;
+
+constexpr std::chrono::duration<float> REVEAL_DELAY = 5s;
 
 constexpr std::size_t RECENT_COUNT = 3;
 // Small selections may not contain a target that satisfies every preference.
@@ -32,6 +33,17 @@ SpelledNote withOwnAccidental(NoteOctave note)
       .accidental =
          modifier == NoteModifier::NATURAL ? std::nullopt : std::optional{modifier},
    };
+}
+
+std::vector<FretPlace> placesInSet(NoteOctave note, const NoteSet& set)
+{
+   std::vector<FretPlace> places = placesOfNote(note);
+   std::erase_if(places, [&](FretPlace place) {
+      return (set.string.has_value() and place.string != *set.string)
+         or (set.position.has_value()
+             and not std::ranges::contains(fretsInPosition(*set.position), place.fret));
+   });
+   return places;
 }
 
 template <typename T>
@@ -55,6 +67,7 @@ void PracticeSession::start(Exercise exercise, TimePoint now)
 {
    m_exercise = std::move(exercise);
    m_notes.clear();
+   m_places.clear();
    m_recent_notes.clear();
    m_recent_chords.clear();
    chooseTarget(now);
@@ -121,6 +134,16 @@ float PracticeSession::feedbackIntensity(TimePoint now) const
    return std::clamp(1.f - (fading / FEEDBACK_FADE), 0.f, 1.f);
 }
 
+float PracticeSession::revealSeconds(TimePoint now) const
+{
+   if (m_places.empty())
+   {
+      return 0.f;
+   }
+   const std::chrono::duration<float> revealed = (now - m_target_time) - REVEAL_DELAY;
+   return std::max(revealed.count(), 0.f);
+}
+
 void PracticeSession::chooseTarget(TimePoint now)
 {
    if (const auto* notes = std::get_if<NotePractice>(&m_exercise))
@@ -137,6 +160,7 @@ void PracticeSession::chooseTarget(TimePoint now)
       m_detail = "Freeplay";
    }
 
+   m_target_time = now;
    m_accept_guesses_from = now + NEW_TARGET_TIMEOUT;
    m_correct_guesses = 0;
    m_feedback = Feedback::NONE;
@@ -157,6 +181,7 @@ void PracticeSession::chooseNote(const NotePractice& practice)
       m_title = set.name;
       m_detail.clear();
       m_notes = {withOwnAccidental(note)};
+      m_places = placesInSet(note, set);
       remember(m_recent_notes, note);
       return;
    }
@@ -176,6 +201,7 @@ void PracticeSession::chooseChord(const ChordPractice& practice)
       m_detail = set.detail;
       m_notes.clear();
       std::ranges::transform(chord, std::back_inserter(m_notes), withOwnAccidental);
+      m_places = fingeringOf(chord, set);
       remember(m_recent_chords, chord);
       return;
    }

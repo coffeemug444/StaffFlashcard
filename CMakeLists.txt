@@ -75,6 +75,7 @@ add_executable(StaffFlashcard
     src/ui/audioSetup.cpp
     src/ui/buttonGroup.cpp
     src/ui/clickable.cpp
+    src/ui/fretboardView.cpp
     src/ui/shapes.cpp
     src/ui/staffSetup.cpp
     src/ui/staffView.cpp

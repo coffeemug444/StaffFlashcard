@@ -9,6 +9,8 @@
 
 // Strings are numbered from 0 (low E) to 5 (high e) in standard tuning.
 inline constexpr int STRING_COUNT = 6;
+inline constexpr std::array<std::string_view, STRING_COUNT> STRING_NAMES = {
+   "E", "A", "D", "G", "B", "e"};
 
 // Fret positions are 1-based and cover four frets each. First position also
 // includes the open strings.
