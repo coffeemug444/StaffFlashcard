@@ -6,7 +6,7 @@
 - Binary: `build/bin/StaffFlashcard`. Run it **from `build/bin`** (`cd build/bin && ./StaffFlashcard`): the code opens `font.ttf` and `saved_device.dat` by relative path, and asserts if either is missing.
 - CMake fetches SFML 3.0.0 and fmt 12.1.0 via `FetchContent` (network needed on a fresh configure; the system SFML package from the README is not used by CMake). Requires CMake >= 3.28 and C++23.
 - No globbing: add new `.cpp` files explicitly to `add_executable` in `CMakeLists.txt`.
-- `resource/font.ttf` and `resource/saved_device.dat` are copied to `build/bin` by `configure_file` at configure time; re-run configure after changing them.
+- Resource files in `resource/` are copied to `build/bin` at configure time; re-run configure after changing them. `saved_device.dat` and `saved_selection.dat` are read from the current working directory.
 - All targets compile with `-Wall -Wextra -Wpedantic -O3 -march=native -pg` (gprof). `-march=native` makes the binary CPU-specific; rebuild on the target machine. There is no test suite, lint target, or formatter; `.clang-tidy` exists but is not wired into CMake. Verification is build + manual run with an audio input device (headless environments cannot exercise it).
 - Compile-time audio debug logging: uncomment `#define DEBUG` in `src/audio/audioProcessor.cpp`.
 

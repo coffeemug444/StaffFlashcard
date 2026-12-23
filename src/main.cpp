@@ -176,7 +176,7 @@ void Main::gotoAudioSetup()
 void Main::gotoNotesSetup()
 {
    m_audio_processor.stop();
-   setWindowSize(StaffSetup::preferredSize());
+   setWindowSize(m_staff_setup.currentSize());
    m_stage = Stage::NOTES_SETUP;
 }
 
@@ -204,8 +204,11 @@ Main::Main()
    , m_staff{RUNNING_SIZE, 200.f}
    , m_staff_setup{
         std::bind_front(&Main::gotoRunning, this),
-        std::bind_front(&Main::gotoAudioSetup, this)}
-   , m_audio_processor{std::bind_front(&Staff::guessNote, &m_staff)}
+        std::bind_front(&Main::gotoAudioSetup, this),
+        std::bind_front(&Main::setWindowSize, this)}
+   , m_audio_processor{
+        std::bind_front(&Staff::queueDetection, &m_staff),
+        std::bind_front(&Staff::targetNotes, &m_staff)}
    , m_stage{Stage::AUDIO_SETUP}
    , m_audio_setup{
         std::bind_front(&Main::pickAudioDevice, this),
@@ -230,6 +233,7 @@ void Main::loop()
          m_window.draw(m_staff_setup);
          break;
       case Stage::RUNNING:
+         m_staff.update();
          m_window.draw(m_staff);
          break;
       }

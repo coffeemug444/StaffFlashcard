@@ -9,6 +9,7 @@
 #include <numbers>
 #include <span>
 #include <utility>
+#include <vector>
 
 // #define DEBUG
 
@@ -35,6 +36,12 @@ constexpr int DETECTED_OCTAVE_SPAN = 5;
 constexpr int DETECTED_NOTE_COUNT = NOTE_BIN_COUNT * DETECTED_OCTAVE_SPAN;
 constexpr int MAX_HARMONIC_OFFSET = 24 + 4; // 5 * frequency
 constexpr int ANALYSED_NOTE_COUNT = DETECTED_NOTE_COUNT + MAX_HARMONIC_OFFSET;
+
+constexpr double MIN_CHORD_NOTE_POWER = 250.0;
+constexpr double CHORD_NOTE_RELATIVE_THRESHOLD = 0.05;
+constexpr double EXTRA_NOTE_RELATIVE_THRESHOLD = 0.25;
+constexpr int CHORD_STABLE_FRAMES = 3;
+constexpr int MAX_REPORTED_EXTRA_NOTES = 4;
 
 // Compensate for the Hann window's coherent gain so magnitudes keep the same
 // scale as the previously unwindowed Goertzel measure.
@@ -174,10 +181,180 @@ NoteOctave noteOctaveFromDetectorIndex(int note_index)
    return {note, octave};
 }
 
+// Detector index 0 is A1 (55 Hz); the project's absolute note index has E0 = 0.
+int detectorIndexFromNote(NoteOctave note)
+{
+   return noteOctaveIndex(note) + 7;
+}
+
+double powerAt(const std::array<double, ANALYSED_NOTE_COUNT>& powers, int index)
+{
+   if (index < 0 or index >= ANALYSED_NOTE_COUNT)
+   {
+      return 0.0;
+   }
+   return powers.at(static_cast<std::size_t>(index));
+}
+
+double chordHarmonicWeight(int semitone_offset)
+{
+   // Approximate strength of a nylon-string guitar partial relative to the
+   // fundamental. Only partials whose equal-tempered bin is close to the
+   // harmonic frequency are used.
+   switch (semitone_offset)
+   {
+   case 12: return 0.45;  // 2nd harmonic
+   case 19: return 0.30;  // 3rd harmonic
+   case 24: return 0.22;  // 4th harmonic
+   case 28: return 0.15;  // 5th harmonic
+   case 31: return 0.10;  // 6th harmonic
+   case 34: return 0.08;  // 7th harmonic
+   case 36: return 0.06;  // 8th harmonic
+   default: return 0.0;
+   }
+}
+
+bool isHarmonicOffsetOf(int index, int lower_index)
+{
+   const int offset = index - lower_index;
+   return offset == 12 or offset == 19 or offset == 24 or offset == 28
+      or offset == 31 or offset == 34 or offset == 36 or offset == 38
+      or offset == 40;
+}
+
+bool sameNoteSet(
+   const std::vector<NoteOctave>& first,
+   const std::vector<NoteOctave>& second)
+{
+   if (first.size() != second.size())
+   {
+      return false;
+   }
+   auto indices = [](const std::vector<NoteOctave>& notes) {
+      std::vector<int> out;
+      out.reserve(notes.size());
+      for (const NoteOctave& note : notes)
+      {
+         out.push_back(noteOctaveIndex(note));
+      }
+      std::ranges::sort(out);
+      out.erase(std::unique(out.begin(), out.end()), out.end());
+      return out;
+   };
+   return indices(first) == indices(second);
+}
+
+// Checks the known target chord against the measured spectrum. Each target
+// fundamental must have evidence that is not merely a harmonic of a lower
+// target note. Strong unexplained fundamentals are reported as extra notes.
+std::vector<NoteOctave> detectChordNotes(
+   const std::array<double, ANALYSED_NOTE_COUNT>& powers,
+   const std::vector<NoteOctave>& target)
+{
+   if (target.empty())
+   {
+      return {};
+   }
+
+   std::vector<NoteOctave> sorted_target = target;
+   std::ranges::sort(sorted_target, [](NoteOctave left, NoteOctave right) {
+      return noteOctaveIndex(left) < noteOctaveIndex(right);
+   });
+
+   double strongest_fundamental = 0.0;
+   for (const NoteOctave& note : sorted_target)
+   {
+      strongest_fundamental =
+         std::max(strongest_fundamental, powerAt(powers, detectorIndexFromNote(note)));
+   }
+
+   const double note_threshold =
+      std::max(MIN_CHORD_NOTE_POWER, strongest_fundamental * CHORD_NOTE_RELATIVE_THRESHOLD);
+
+   std::vector<NoteOctave> matched;
+   std::vector<int> target_indices;
+   for (const NoteOctave& note : sorted_target)
+   {
+      const int index = detectorIndexFromNote(note);
+      target_indices.push_back(index);
+      const double direct = powerAt(powers, index);
+
+      double contamination = 0.0;
+      for (const NoteOctave& lower : sorted_target)
+      {
+         const int lower_index = detectorIndexFromNote(lower);
+         if (lower_index >= index)
+         {
+            break;
+         }
+         contamination += powerAt(powers, lower_index)
+            * chordHarmonicWeight(index - lower_index);
+      }
+
+      const double evidence = direct - contamination;
+      if (direct > note_threshold and evidence > note_threshold * 0.5)
+      {
+         matched.push_back(note);
+      }
+   }
+
+   struct ExtraCandidate
+   {
+      int power;
+      NoteOctave note;
+   };
+   std::vector<ExtraCandidate> extra_candidates;
+   const double extra_threshold =
+      std::max(MIN_CHORD_NOTE_POWER, strongest_fundamental * EXTRA_NOTE_RELATIVE_THRESHOLD);
+
+   for (int index = 0; index < DETECTED_NOTE_COUNT; ++index)
+   {
+      if (std::ranges::contains(target_indices, index))
+      {
+         continue;
+      }
+      bool harmonic_of_target = false;
+      for (const int target_index : target_indices)
+      {
+         if (isHarmonicOffsetOf(index, target_index))
+         {
+            harmonic_of_target = true;
+            break;
+         }
+      }
+      if (harmonic_of_target)
+      {
+         continue;
+      }
+      const double power = powerAt(powers, index);
+      if (power > extra_threshold)
+      {
+         extra_candidates.push_back(
+            {static_cast<int>(power), noteOctaveFromDetectorIndex(index)});
+      }
+   }
+
+   std::ranges::sort(extra_candidates, [](const ExtraCandidate& left, const ExtraCandidate& right) {
+      return left.power > right.power;
+   });
+   if (extra_candidates.size() > MAX_REPORTED_EXTRA_NOTES)
+   {
+      extra_candidates.resize(MAX_REPORTED_EXTRA_NOTES);
+   }
+
+   std::vector<NoteOctave> result = std::move(matched);
+   for (const ExtraCandidate& extra : extra_candidates)
+   {
+      result.push_back(extra.note);
+   }
+   return result;
+}
+
 } // namespace
 
-AudioProcessor::AudioProcessor(std::function<void(NoteOctave)> on_note_guessed)
-   : m_on_note_guessed{std::move(on_note_guessed)}
+AudioProcessor::AudioProcessor(NotesCallback on_notes_detected, TargetProvider target_provider)
+   : m_on_notes_detected{std::move(on_notes_detected)}
+   , m_target_provider{std::move(target_provider)}
    , m_samples(WINDOW_SAMPLES, 0.0)
 {
    m_buffer.reserve(WINDOW_SAMPLES + HOP_SAMPLES);
@@ -211,6 +388,8 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
 #ifdef DEBUG
       fmt::println("Skipping sample batch, power {:.1f} is too low", signal_power);
 #endif
+      m_pending_chord.clear();
+      m_pending_chord_frames = 0;
       return true;
    }
 
@@ -220,6 +399,50 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
 #endif
 
    const auto note_powers = measureNotePowers(m_samples);
+
+   const std::vector<NoteOctave> target =
+      m_target_provider ? m_target_provider() : std::vector<NoteOctave>{};
+   if (target.size() > 1)
+   {
+      const std::vector<NoteOctave> detected = detectChordNotes(note_powers, target);
+
+#ifdef DEBUG
+      const auto elapsed = clock.getElapsedTime().asMicroseconds() - start;
+      fmt::println(
+         "{}us, chord target {} notes, detected {} notes",
+         elapsed,
+         target.size(),
+         detected.size());
+      for (const NoteOctave& note : detected)
+      {
+         fmt::println("  Detected: {}{}", format_as(note.note), note.octave);
+      }
+#endif
+
+      if (detected.empty())
+      {
+         m_pending_chord.clear();
+         m_pending_chord_frames = 0;
+         return true;
+      }
+      if (sameNoteSet(detected, m_pending_chord))
+      {
+         ++m_pending_chord_frames;
+      }
+      else
+      {
+         m_pending_chord = detected;
+         m_pending_chord_frames = 1;
+      }
+      if (m_pending_chord_frames >= CHORD_STABLE_FRAMES)
+      {
+         m_on_notes_detected(m_pending_chord);
+      }
+      return true;
+   }
+
+   m_pending_chord.clear();
+   m_pending_chord_frames = 0;
    const auto scores = scoreNotes(note_powers);
 
 #ifdef DEBUG
@@ -258,6 +481,6 @@ bool AudioProcessor::onProcessSamples(const int16_t* samples, std::size_t sample
       return true;
    }
 
-   m_on_note_guessed(detected_note);
+   m_on_notes_detected({detected_note});
    return true;
 }

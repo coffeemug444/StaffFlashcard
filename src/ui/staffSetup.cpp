@@ -5,12 +5,17 @@
 
 #include <algorithm>
 #include <array>
+#include <fstream>
+#include <iterator>
 #include <ranges>
+#include <sstream>
 #include <string>
 #include <utility>
 
 namespace
 {
+
+constexpr const char* SAVED_SELECTION_FILE = "saved_selection.dat";
 
 constexpr std::array<int, 4> ALL_OCTAVES = {0, 1, 2, 3};
 constexpr std::array<const char*, 6> STRING_NAMES = {"E", "A", "D", "G", "B", "e"};
@@ -52,17 +57,20 @@ constexpr std::array<ScaleSpec, 4> SCALES = {{
    {Key::MINOR_PENTATONIC, "Minor Pentatonic", "minor pentatonic"},
 }};
 
-constexpr std::array<const char*, 3> MODE_LABELS = {
+constexpr std::array<const char*, 4> MODE_LABELS = {
    "Scales",
    "Fret Positions",
    "Strings",
+   "Chords",
 };
 
 constexpr float WINDOW_WIDTH = 780.f;
 constexpr float WINDOW_HEIGHT = 510.f;
+constexpr float TRIAD_WINDOW_HEIGHT = WINDOW_HEIGHT;
 constexpr float PANEL_MARGIN = 24.f;
 constexpr float PANEL_TOP = 156.f;
 constexpr float PANEL_HEIGHT = 260.f;
+constexpr float TRIAD_PANEL_HEIGHT = PANEL_HEIGHT;
 constexpr float PANEL_PADDING_X = 24.f;
 
 constexpr float TITLE_TOP = 20.f;
@@ -77,6 +85,16 @@ constexpr float ROW2_TOP = 280.f;
 constexpr float CHECKBOX_TOP = 266.f;
 constexpr float HINT_TOP = 382.f;
 constexpr float FOOTER_TOP = 446.f;
+constexpr float TRIAD_HINT_TOP = HINT_TOP;
+constexpr float TRIAD_FOOTER_TOP = FOOTER_TOP;
+constexpr float TRIAD_QUALITY_LABEL_TOP = 162.f;
+constexpr float TRIAD_QUALITY_TOP = 182.f;
+constexpr float TRIAD_QUALITY_GAP = 6.f;
+constexpr float TRIAD_POSITION_LABEL_TOP = 272.f;
+constexpr float TRIAD_POSITION_TOP = 292.f;
+constexpr float TRIAD_TOP_THREE_TOP = 338.f;
+constexpr float TRIAD_QUALITY_BUTTON_WIDTH = 132.f;
+constexpr float TRIAD_POSITION_BUTTON_WIDTH = 64.f;
 
 constexpr float BACK_BUTTON_WIDTH = 104.f;
 constexpr float START_BUTTON_WIDTH = 184.f;
@@ -106,11 +124,21 @@ sf::Vector2f StaffSetup::preferredSize()
    return {WINDOW_WIDTH, WINDOW_HEIGHT};
 }
 
+sf::Vector2f StaffSetup::currentSize() const
+{
+   return {
+      WINDOW_WIDTH,
+      m_mode == Mode::TRIADS ? TRIAD_WINDOW_HEIGHT : WINDOW_HEIGHT,
+   };
+}
+
 StaffSetup::StaffSetup(
    const std::function<void(const std::vector<NoteSet>&)>& pick_notes,
-   const std::function<void()>& go_back)
+   const std::function<void()>& go_back,
+   const std::function<void(const sf::Vector2f&)>& set_window_size)
    : m_pick_notes{pick_notes}
    , m_go_back{go_back}
+   , m_set_window_size{set_window_size}
    , m_back_button{
         "Back",
         [this] {
@@ -127,6 +155,7 @@ StaffSetup::StaffSetup(
         ui::ButtonStyle::PRIMARY}
    , m_sharps_checkbox{"Sharps"}
    , m_flats_checkbox{"Flats"}
+   , m_top_three_strings_checkbox{"Top 3 strings only"}
    , m_title{ui::makeText("Practice Setup", 30, theme::TEXT_PRIMARY, true)}
    , m_subtitle{ui::makeText(
         "Pick what you want to practise, then start when you're ready.",
@@ -136,6 +165,8 @@ StaffSetup::StaffSetup(
    , m_scale_label{ui::makeText("Scale", 18, theme::TEXT_SECONDARY, true)}
    , m_position_label{ui::makeText("Positions", 18, theme::TEXT_SECONDARY, true)}
    , m_string_label{ui::makeText("Strings", 18, theme::TEXT_SECONDARY, true)}
+   , m_triad_quality_label{ui::makeText("Chord quality", 18, theme::TEXT_SECONDARY, true)}
+   , m_triad_position_label{ui::makeText("Positions", 18, theme::TEXT_SECONDARY, true)}
    , m_accidentals_label{ui::makeText("Include accidentals", 18, theme::TEXT_SECONDARY, true)}
    , m_hint_label{ui::makeText("", 15, theme::TEXT_MUTED)}
    , m_status_text{ui::makeText("", 16, theme::TEXT_SECONDARY)}
@@ -151,7 +182,9 @@ StaffSetup::StaffSetup(
 
    // Mode tabs (radio behaviour so one practice mode is active at a time).
    const float tab_width =
-      (WINDOW_WIDTH - (2.f * PANEL_MARGIN) - (2.f * TAB_GAP)) / 3.f;
+      (WINDOW_WIDTH - (2.f * PANEL_MARGIN)
+       - (static_cast<float>(MODE_LABELS.size() - 1) * TAB_GAP))
+      / static_cast<float>(MODE_LABELS.size());
    m_mode_tabs.reserve(MODE_LABELS.size());
    for (std::size_t i = 0; i < MODE_LABELS.size(); ++i)
    {
@@ -265,6 +298,61 @@ StaffSetup::StaffSetup(
    m_sharps_checkbox.setPosition({SHARPS_X, CHECKBOX_TOP});
    m_flats_checkbox.setPosition({FLATS_X, CHECKBOX_TOP});
 
+   // Triad/chord controls. All roots and all strings are always included; the
+   // quality selection is multi-select and positions remain multi-select.
+   ui::placeLeft(
+      m_triad_quality_label,
+      PANEL_MARGIN + PANEL_PADDING_X,
+      TRIAD_QUALITY_LABEL_TOP);
+   const auto qualities = allChordQualities();
+   constexpr std::size_t QUALITY_COLUMNS = 5;
+   m_quality_buttons.reserve(qualities.size());
+   for (std::size_t i = 0; i < qualities.size(); ++i)
+   {
+      const ChordQuality quality = qualities[i];
+      const std::size_t row = i / QUALITY_COLUMNS;
+      const std::size_t column = i % QUALITY_COLUMNS;
+      const std::size_t row_start_index = row * QUALITY_COLUMNS;
+      const std::size_t row_count =
+         std::min(QUALITY_COLUMNS, qualities.size() - row_start_index);
+      const float row_width =
+         (static_cast<float>(row_count) * TRIAD_QUALITY_BUTTON_WIDTH)
+         + (static_cast<float>(row_count - 1) * TRIAD_QUALITY_GAP);
+      const float row_start = centeredRowStart(row_width);
+      m_quality_buttons.emplace_back(
+         chordQualityButtonLabel(quality),
+         sf::Vector2f{TRIAD_QUALITY_BUTTON_WIDTH, ui::BUTTON_HEIGHT});
+      m_quality_buttons.back().setPosition({
+         row_start
+            + (static_cast<float>(column) * (TRIAD_QUALITY_BUTTON_WIDTH + TRIAD_QUALITY_GAP)),
+         TRIAD_QUALITY_TOP
+            + (static_cast<float>(row) * (ui::BUTTON_HEIGHT + TRIAD_QUALITY_GAP)),
+      });
+   }
+
+   ui::placeLeft(
+      m_triad_position_label,
+      PANEL_MARGIN + PANEL_PADDING_X,
+      TRIAD_POSITION_LABEL_TOP);
+   const float triad_position_row_width =
+      (static_cast<float>(FRET_POSITION_NAMES.size()) * TRIAD_POSITION_BUTTON_WIDTH)
+      + (static_cast<float>(FRET_POSITION_NAMES.size() - 1) * ui::BUTTON_GAP);
+   const float triad_position_start = centeredRowStart(triad_position_row_width);
+   m_triad_position_buttons.reserve(FRET_POSITION_NAMES.size());
+   for (std::size_t i = 0; i < FRET_POSITION_NAMES.size(); ++i)
+   {
+      m_triad_position_buttons.emplace_back(
+         std::string{FRET_POSITION_NAMES.at(i)},
+         sf::Vector2f{TRIAD_POSITION_BUTTON_WIDTH, ui::BUTTON_HEIGHT});
+      m_triad_position_buttons.back().setPosition({
+         triad_position_start
+            + (static_cast<float>(i) * (TRIAD_POSITION_BUTTON_WIDTH + ui::BUTTON_GAP)),
+         TRIAD_POSITION_TOP,
+      });
+   }
+
+   m_top_three_strings_checkbox.setPosition({282.f, TRIAD_TOP_THREE_TOP});
+
    // Footer.
    m_back_button.setPosition({PANEL_MARGIN, FOOTER_TOP});
    m_start_button.setPosition({
@@ -313,7 +401,170 @@ StaffSetup::StaffSetup(
    string_widgets.push_back(&m_sharps_checkbox);
    string_widgets.push_back(&m_flats_checkbox);
 
-   setMode(Mode::SCALES);
+   auto& triad_widgets =
+      m_mode_widgets.at(static_cast<std::size_t>(Mode::TRIADS));
+   for (ToggleButton& button : m_quality_buttons)
+   {
+      triad_widgets.push_back(&button);
+   }
+   for (ToggleButton& button : m_triad_position_buttons)
+   {
+      triad_widgets.push_back(&button);
+   }
+   triad_widgets.push_back(&m_top_three_strings_checkbox);
+
+   loadSavedSelection();
+}
+
+void StaffSetup::loadSavedSelection()
+{
+   std::ifstream file(SAVED_SELECTION_FILE);
+   if (not file)
+   {
+      setMode(Mode::SCALES);
+      return;
+   }
+
+   Mode saved_mode = Mode::SCALES;
+   std::vector<int> roots;
+   std::vector<int> scales;
+   std::vector<int> positions;
+   std::vector<int> strings;
+   std::vector<int> qualities;
+   std::vector<int> triad_positions;
+   bool sharps = false;
+   bool flats = false;
+   bool top_three = false;
+
+   const auto parseIndices = [](std::istringstream& line, std::vector<int>& indices) {
+      int index = 0;
+      while (line >> index)
+      {
+         indices.push_back(index);
+      }
+   };
+
+   std::string key;
+   std::string line_text;
+   while (std::getline(file, line_text))
+   {
+      std::istringstream line{line_text};
+      if (not (line >> key))
+      {
+         continue;
+      }
+      if (key == "mode")
+      {
+         int mode = 0;
+         if (line >> mode and mode >= 0
+             and mode <= static_cast<int>(Mode::TRIADS))
+         {
+            saved_mode = static_cast<Mode>(mode);
+         }
+      }
+      else if (key == "roots")
+      {
+         parseIndices(line, roots);
+      }
+      else if (key == "scales")
+      {
+         parseIndices(line, scales);
+      }
+      else if (key == "positions")
+      {
+         parseIndices(line, positions);
+      }
+      else if (key == "strings")
+      {
+         parseIndices(line, strings);
+      }
+      else if (key == "qualities")
+      {
+         parseIndices(line, qualities);
+      }
+      else if (key == "chord_positions")
+      {
+         parseIndices(line, triad_positions);
+      }
+      else if (key == "sharps")
+      {
+         line >> sharps;
+      }
+      else if (key == "flats")
+      {
+         line >> flats;
+      }
+      else if (key == "top_three")
+      {
+         line >> top_three;
+      }
+   }
+
+   const auto applyIndices = [](const std::vector<int>& indices,
+                                std::vector<ToggleButton>& buttons) {
+      for (std::size_t i = 0; i < buttons.size(); ++i)
+      {
+         buttons.at(i).setChecked(
+            std::ranges::contains(indices, static_cast<int>(i)));
+      }
+   };
+
+   // Root and scale selectors are radio controls, so only restore one value.
+   const auto applyRadio = [](const std::vector<int>& indices,
+                              std::vector<ToggleButton>& buttons) {
+      const auto it = std::ranges::find_if(indices, [&buttons](int index) {
+         return index >= 0 and index < static_cast<int>(buttons.size());
+      });
+      if (it != indices.end())
+      {
+         buttons.at(static_cast<std::size_t>(*it)).setChecked(true);
+      }
+   };
+
+   applyRadio(roots, m_root_buttons);
+   applyRadio(scales, m_scale_buttons);
+   applyIndices(positions, m_position_buttons);
+   applyIndices(strings, m_string_buttons);
+   applyIndices(qualities, m_quality_buttons);
+   applyIndices(triad_positions, m_triad_position_buttons);
+   m_sharps_checkbox.setChecked(sharps);
+   m_flats_checkbox.setChecked(flats);
+   m_top_three_strings_checkbox.setChecked(top_three);
+
+   setMode(saved_mode);
+}
+
+void StaffSetup::saveSelection() const
+{
+   std::ofstream file(SAVED_SELECTION_FILE);
+   if (not file)
+   {
+      return;
+   }
+
+   const auto writeIndices = [&file](const char* key,
+                                     const std::vector<ToggleButton>& buttons) {
+      file << key;
+      for (std::size_t i = 0; i < buttons.size(); ++i)
+      {
+         if (buttons.at(i).checked())
+         {
+            file << ' ' << i;
+         }
+      }
+      file << '\n';
+   };
+
+   file << "mode " << static_cast<int>(m_mode) << '\n';
+   writeIndices("roots", m_root_buttons);
+   writeIndices("scales", m_scale_buttons);
+   writeIndices("positions", m_position_buttons);
+   writeIndices("strings", m_string_buttons);
+   writeIndices("qualities", m_quality_buttons);
+   writeIndices("chord_positions", m_triad_position_buttons);
+   file << "sharps " << m_sharps_checkbox.checked() << '\n';
+   file << "flats " << m_flats_checkbox.checked() << '\n';
+   file << "top_three " << m_top_three_strings_checkbox.checked() << '\n';
 }
 
 std::vector<NoteOctave> StaffSetup::filterNotes(const std::vector<NoteOctave>& notes) const
@@ -342,6 +593,25 @@ void StaffSetup::setMode(Mode mode)
       m_mode_tabs.at(i).setChecked(i == static_cast<std::size_t>(mode));
    }
 
+   const bool triad_mode = mode == Mode::TRIADS;
+   if (m_set_window_size)
+   {
+      m_set_window_size({
+         WINDOW_WIDTH,
+         triad_mode ? TRIAD_WINDOW_HEIGHT : WINDOW_HEIGHT,
+      });
+   }
+   m_panel.setSize({
+      WINDOW_WIDTH - (2.f * PANEL_MARGIN),
+      triad_mode ? TRIAD_PANEL_HEIGHT : PANEL_HEIGHT,
+   });
+   const float footer_top = triad_mode ? TRIAD_FOOTER_TOP : FOOTER_TOP;
+   m_back_button.setPosition({PANEL_MARGIN, footer_top});
+   m_start_button.setPosition({
+      WINDOW_WIDTH - PANEL_MARGIN - START_BUTTON_WIDTH,
+      footer_top,
+   });
+
    switch (mode)
    {
    case Mode::SCALES:
@@ -355,8 +625,16 @@ void StaffSetup::setMode(Mode mode)
       m_hint_label.setString(
          "Standard tuning, low E to high e; accidentals are optional.");
       break;
+   case Mode::TRIADS:
+      m_hint_label.setString(
+         "All roots and strings are included. Pick chord quality and positions.");
+      updateTriadAvailability();
+      break;
    }
-   ui::placeLeft(m_hint_label, PANEL_MARGIN + PANEL_PADDING_X, HINT_TOP);
+   ui::placeLeft(
+      m_hint_label,
+      PANEL_MARGIN + PANEL_PADDING_X,
+      triad_mode ? TRIAD_HINT_TOP : HINT_TOP);
    refreshSelectionState();
 }
 
@@ -382,6 +660,8 @@ int StaffSetup::selectionCount() const
       return countChecked(m_position_buttons);
    case Mode::STRINGS:
       return countChecked(m_string_buttons);
+   case Mode::TRIADS:
+      return countChecked(m_quality_buttons) * countChecked(m_triad_position_buttons);
    }
    std::unreachable();
 }
@@ -411,8 +691,19 @@ void StaffSetup::refreshSelectionState()
                                                          : " string sets selected")
                    : "Pick at least one string to start.");
       break;
+   case Mode::TRIADS:
+      m_status_text.setString(
+         count > 0
+            ? (m_top_three_strings_checkbox.checked()
+                  ? "Top 3 strings only; all roots included."
+                  : "All strings and all roots included.")
+            : "Pick quality and position(s).");
+      break;
    }
-   ui::placeLeftMiddle(m_status_text, STATUS_X, FOOTER_CENTER_Y);
+   const float footer_center =
+      ((m_mode == Mode::TRIADS) ? TRIAD_FOOTER_TOP : FOOTER_TOP)
+      + (ui::BUTTON_HEIGHT / 2.f);
+   ui::placeLeftMiddle(m_status_text, STATUS_X, footer_center);
 }
 
 void StaffSetup::activate()
@@ -435,6 +726,9 @@ void StaffSetup::useSelected()
       break;
    case Mode::STRINGS:
       useSelectedStrings();
+      break;
+   case Mode::TRIADS:
+      useSelectedTriads();
       break;
    }
 }
@@ -460,6 +754,8 @@ void StaffSetup::useSelectedScales()
          note_sets.push_back({
             .notes=notesInOctaves(scale_notes, ALL_OCTAVES),
             .name=std::string{root.label} + " " + scale.name,
+            .chords={},
+            .detail={},
          });
       }
    }
@@ -480,6 +776,8 @@ void StaffSetup::useSelectedStrings()
          note_sets.push_back({
             .notes=filterNotes(noteOctavesForString(static_cast<int>(i))),
             .name=STRING_NAMES.at(i),
+            .chords={},
+            .detail={},
          });
       }
    }
@@ -500,6 +798,8 @@ void StaffSetup::useSelectedPositions()
          note_sets.push_back({
             .notes=filterNotes(noteOctavesForPosition(static_cast<int>(i) + 1)),
             .name=std::string{FRET_POSITION_NAMES.at(i)},
+            .chords={},
+            .detail={},
          });
       }
    }
@@ -507,6 +807,83 @@ void StaffSetup::useSelectedPositions()
    if (not note_sets.empty())
    {
       m_pick_notes(note_sets);
+   }
+}
+
+void StaffSetup::updateTriadAvailability()
+{
+   const bool top_three_only = m_top_three_strings_checkbox.checked();
+   const auto qualities = allChordQualities();
+   for (std::size_t i = 0; i < m_quality_buttons.size(); ++i)
+   {
+      const bool is_seventh = chordToneCount(qualities[i]) > 3;
+      if (top_three_only and is_seventh)
+      {
+         m_quality_buttons.at(i).setChecked(false);
+         m_quality_buttons.at(i).setEnabled(false);
+      }
+      else
+      {
+         m_quality_buttons.at(i).setEnabled(true);
+      }
+   }
+}
+
+std::vector<NoteSet> StaffSetup::generateSelectedChords() const
+{
+   const auto qualities = allChordQualities();
+   std::vector<ChordQuality> selected_qualities;
+   for (std::size_t i = 0; i < m_quality_buttons.size(); ++i)
+   {
+      if (m_quality_buttons.at(i).checked())
+      {
+         selected_qualities.push_back(qualities[i]);
+      }
+   }
+
+   std::vector<int> positions;
+   for (std::size_t i = 0; i < m_triad_position_buttons.size(); ++i)
+   {
+      if (m_triad_position_buttons.at(i).checked())
+      {
+         positions.push_back(static_cast<int>(i) + 1);
+      }
+   }
+   if (selected_qualities.empty() or positions.empty())
+   {
+      return {};
+   }
+
+   const bool top_three_only = m_top_three_strings_checkbox.checked();
+   const std::vector<int> strings =
+      top_three_only ? std::vector<int>{3, 4, 5} : std::vector<int>{0, 1, 2, 3, 4, 5};
+
+   std::vector<NoteSet> result;
+   for (const ChordQuality quality : selected_qualities)
+   {
+      if (top_three_only and chordToneCount(quality) > 3)
+      {
+         continue;
+      }
+      for (const RootSpec& root : ROOTS)
+      {
+         std::vector<NoteSet> sets =
+            generateChordSets(root.note, quality, positions, strings);
+         result.insert(
+            result.end(),
+            std::make_move_iterator(sets.begin()),
+            std::make_move_iterator(sets.end()));
+      }
+   }
+   return result;
+}
+
+void StaffSetup::useSelectedTriads()
+{
+   const std::vector<NoteSet> chord_sets = generateSelectedChords();
+   if (not chord_sets.empty())
+   {
+      m_pick_notes(chord_sets);
    }
 }
 
@@ -544,7 +921,12 @@ void StaffSetup::mouseUp(const sf::Vector2f& pos)
    {
       widget->mouseUp(pos);
    }
+   if (m_mode == Mode::TRIADS)
+   {
+      updateTriadAvailability();
+   }
    refreshSelectionState();
+   saveSelection();
 }
 
 void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) const
@@ -568,6 +950,10 @@ void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) con
    case Mode::STRINGS:
       target.draw(m_string_label);
       target.draw(m_accidentals_label);
+      break;
+   case Mode::TRIADS:
+      target.draw(m_triad_quality_label);
+      target.draw(m_triad_position_label);
       break;
    }
 

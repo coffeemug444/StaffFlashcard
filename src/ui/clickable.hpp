@@ -32,6 +32,7 @@ public:
    void setPosition(const sf::Vector2f& pos);
    void move(const sf::Vector2f& diff);
    void setSize(const sf::Vector2f& size);
+   void setText(const std::string& text);
    sf::Vector2f getSize() const;
 
    void setChecked(bool checked);

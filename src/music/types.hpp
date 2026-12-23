@@ -92,15 +92,31 @@ struct NoteOctave
    bool operator==(const NoteOctave&) const = default;
 };
 
+// A single playable chord voicing: one note per string, in ascending string
+// order (low E to high e). frets and strings are parallel to notes.
+struct Chord
+{
+   std::vector<NoteOctave> notes;
+   std::vector<int> frets;
+   std::vector<int> strings; // 0 = low E ... 5 = high e
+
+   bool operator==(const Chord&) const = default;
+};
+
 struct NoteSet
 {
    std::vector<NoteOctave> notes;
    std::string name;
+   std::vector<Chord> chords;
+   std::string detail;
 };
 
 // Fret positions are 1-based; the displayed name for position 8 is "IIX".
 inline constexpr std::array<std::string_view, 9> FRET_POSITION_NAMES = {
    "I", "II", "III", "IV", "V", "VI", "VII", "IIX", "IX"};
+
+// Highest staff position that can be drawn (with the existing ledger glyphs).
+inline constexpr int MAX_STAFF_POSITION = 21;
 
 std::optional<int> fretPositionFromName(std::string_view name);
 
@@ -113,6 +129,12 @@ NoteModifier getModifier(Note note);
 bool notesAreEnharmonic(Note note1, Note note2);
 
 int fretOfNote(NoteOctave note, int position);
+
+// Guitar string helpers. String 0 is the low E string and string 5 is the high
+// e string. The returned index uses the same absolute pitch scheme as
+// noteOctaveIndex() (E0 = 0).
+int openStringNoteIndex(int string);
+NoteOctave noteAtStringFret(int string, int fret, Note spelling);
 
 std::vector<Note> getAllNotes();
 std::vector<Note> getNotesForKey(Note note, Key key);

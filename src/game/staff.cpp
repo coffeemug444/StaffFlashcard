@@ -1,5 +1,6 @@
 #include "staff.hpp"
 
+#include "bs_assert.hpp"
 #include "music/glyphs.hpp"
 #include "ui/font.hpp"
 #include "ui/text.hpp"
@@ -18,7 +19,6 @@ namespace
 constexpr int32_t TIMEOUT_MILLISECONDS = 500;
 constexpr float HEIGHT_OFFSET = 50.f;
 constexpr int CORRECT_GUESSES_TO_ADVANCE = 3;
-constexpr int MAX_STAFF_POSITION = 21;
 constexpr float FEEDBACK_HOLD_MILLISECONDS = 120.f;
 constexpr float FEEDBACK_FADE_MILLISECONDS = 220.f;
 constexpr std::uint8_t GHOST_NOTE_ALPHA = 90;
@@ -32,6 +32,7 @@ Staff::Staff(sf::Vector2f view_size, float staff_height)
    , m_y1{m_height * 0.05f}
    , m_note_height{m_height * 0.167f}
    , m_set_name{ui::makeText("", 20, sf::Color{125, 205, 255}, true)}
+   , m_set_detail{ui::makeText("", 12, theme::TEXT_MUTED)}
    , m_hint{ui::makeText(
         "Play the note shown on the staff", 12, theme::TEXT_MUTED)}
    , m_hint_secondary{ui::makeText(
@@ -91,34 +92,22 @@ Staff::Staff(sf::Vector2f view_size, float staff_height)
 void Staff::setNotes(const std::vector<NoteSet>& note_sets)
 {
    m_note_sets = note_sets;
+   const bool has_chords =
+      not m_note_sets.empty() and not m_note_sets.front().chords.empty();
+   m_hint.setString(
+      has_chords ? "Play the chord shown on the staff"
+                 : "Play the note shown on the staff");
    setRandomNote();
 }
 
-void Staff::drawCurrentNote()
+void Staff::drawCurrentNotes()
 {
-   m_staff_position = mapNoteToStaffIndex(m_current_note);
-
-   const float x = m_height * 0.4f;
-   const float y =
-      HEIGHT_OFFSET + m_y1 - ((m_staff_position * m_note_height) / 2.f) + (m_height * 0.8f);
-
-   switch (getModifier(m_current_note.note))
+   for (const NoteOctave& note : m_current_notes)
    {
-   case NoteModifier::FLAT:
-      m_modifier.setString(sf::String{glyphs::FLAT});
-      m_modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.25f)});
-      break;
-   case NoteModifier::SHARP:
-      m_modifier.setString(sf::String{glyphs::SHARP});
-      m_modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.32f)});
-      break;
-   case NoteModifier::NATURAL:
-      m_modifier.setString("");
-      break;
+      const int staff_position = mapNoteToStaffIndex(note);
+      bs_assert(staff_position >= 0 and staff_position <= MAX_STAFF_POSITION);
    }
-
    m_display_note = true;
-   m_note.setPosition({x, y});
 }
 
 void Staff::setRandomNote()
@@ -130,26 +119,54 @@ void Staff::setRandomNote()
 
    std::uniform_int_distribution<std::size_t> note_set_distr(0, m_note_sets.size() - 1);
    static std::vector<NoteOctave> prev_notes(3, NoteOctave{.note=Note::A, .octave=-1});
+   static std::vector<Chord> prev_chords(3);
 
-   const NoteOctave last_note = m_current_note;
+   const NoteOctave last_note =
+      m_current_notes.size() == 1 ? m_current_notes.front() : NoteOctave{.note=Note::A, .octave=-1};
+   int chord_attempts = 0;
    while (true)
    {
       const NoteSet& note_set = m_note_sets.at(note_set_distr(gen));
       m_set_name.setString(note_set.name);
-      ui::placeCentered(m_set_name, m_view_size.x / 2.f, 14.f);
+      ui::placeCentered(m_set_name, m_view_size.x / 2.f, 10.f);
+      m_set_detail.setString(note_set.detail);
+      ui::placeCentered(m_set_detail, m_view_size.x / 2.f, 32.f);
+
+      if (not note_set.chords.empty())
+      {
+         std::uniform_int_distribution<std::size_t> chord_distr(
+            0,
+            note_set.chords.size() - 1);
+         const Chord& chord = note_set.chords.at(chord_distr(gen));
+         if (chord_attempts++ < 50 and std::ranges::contains(prev_chords, chord))
+         {
+            continue; // too recent, unless this selection only has one chord
+         }
+         {
+            std::lock_guard lock{m_mutex};
+            m_current_notes = chord.notes;
+         }
+         std::ranges::rotate(prev_chords, std::prev(prev_chords.end()));
+         prev_chords.front() = chord;
+         break;
+      }
 
       std::uniform_int_distribution<std::size_t> note_distr(0, note_set.notes.size() - 1);
-      m_current_note = note_set.notes.at(note_distr(gen));
+      const NoteOctave current_note = note_set.notes.at(note_distr(gen));
+      {
+         std::lock_guard lock{m_mutex};
+         m_current_notes = {current_note};
+      }
 
-      if (mapNoteToStaffIndex(m_current_note) > MAX_STAFF_POSITION)
+      if (mapNoteToStaffIndex(current_note) > MAX_STAFF_POSITION)
       {
          continue; // off the staff
       }
-      if (std::ranges::contains(prev_notes, m_current_note))
+      if (std::ranges::contains(prev_notes, current_note))
       {
          continue; // too recent
       }
-      if (notesAreEnharmonic(m_current_note.note, last_note.note))
+      if (notesAreEnharmonic(current_note.note, last_note.note))
       {
          continue;
       }
@@ -158,20 +175,19 @@ void Staff::setRandomNote()
       if (position.has_value())
       {
          const int last_fret = fretOfNote(last_note, *position);
-         const int current_fret = fretOfNote(m_current_note, *position);
+         const int current_fret = fretOfNote(current_note, *position);
          if (last_fret == current_fret)
          {
             continue; // don't have two notes on the same fret in a row
          }
       }
 
+      std::ranges::rotate(prev_notes, std::prev(prev_notes.end()));
+      prev_notes.front() = current_note;
       break;
    }
 
-   std::ranges::rotate(prev_notes, std::prev(prev_notes.end()));
-   prev_notes.front() = m_current_note;
-
-   drawCurrentNote();
+   drawCurrentNotes();
    m_feedback = Feedback::NONE;
 }
 
@@ -181,24 +197,71 @@ void Staff::setCorrectFeedback()
    m_feedback_clock.restart();
 }
 
-void Staff::setIncorrectFeedback(NoteOctave detected_note)
+void Staff::setIncorrectFeedback(const std::vector<NoteOctave>& detected_notes)
 {
-   m_ghost_note = detected_note;
+   m_matched_notes.clear();
+   m_ghost_notes.clear();
+
+   std::vector<int> target_indices;
+   for (const NoteOctave& note : m_current_notes)
+   {
+      target_indices.push_back(noteOctaveIndex(note));
+   }
+
+   for (const NoteOctave& detected : detected_notes)
+   {
+      const int detected_index = noteOctaveIndex(detected);
+      const auto match = std::ranges::find(target_indices, detected_index);
+      if (match != target_indices.end())
+      {
+         const std::size_t position =
+            static_cast<std::size_t>(std::distance(target_indices.begin(), match));
+         if (not std::ranges::contains(m_matched_notes, m_current_notes.at(position)))
+         {
+            m_matched_notes.push_back(m_current_notes.at(position));
+         }
+      }
+      else if (m_current_notes.size() == 1)
+      {
+         // Ghost notes are useful for single-note practice, but in chord mode
+         // matching notes glow instead and wrong notes are simply not shown.
+         m_ghost_notes.push_back(detected);
+      }
+   }
+
    m_feedback = Feedback::INCORRECT;
    m_feedback_clock.restart();
 }
 
-void Staff::guessNote(NoteOctave detected_note)
+void Staff::guessNotes(const std::vector<NoteOctave>& detected_notes)
 {
-   const bool correct =
-      noteOctaveIndex(detected_note) == noteOctaveIndex(m_current_note);
+   std::vector<int> target_indices;
+   for (const NoteOctave& note : m_current_notes)
+   {
+      target_indices.push_back(noteOctaveIndex(note));
+   }
+   std::vector<int> detected_indices;
+   for (const NoteOctave& note : detected_notes)
+   {
+      detected_indices.push_back(noteOctaveIndex(note));
+   }
+   std::ranges::sort(target_indices);
+   std::ranges::sort(detected_indices);
+   target_indices.erase(
+      std::unique(target_indices.begin(), target_indices.end()),
+      target_indices.end());
+   detected_indices.erase(
+      std::unique(detected_indices.begin(), detected_indices.end()),
+      detected_indices.end());
+
+   const bool correct = target_indices == detected_indices;
    if (correct)
    {
       setCorrectFeedback();
    }
    else
    {
-      setIncorrectFeedback(detected_note);
+      setIncorrectFeedback(detected_notes);
    }
 
    if (m_timeout > m_clock.getElapsedTime().asMilliseconds())
@@ -221,9 +284,34 @@ void Staff::guessNote(NoteOctave detected_note)
    }
 }
 
+void Staff::queueDetection(const std::vector<NoteOctave>& detected_notes)
+{
+   std::lock_guard lock{m_mutex};
+   m_pending_detections.push_back(detected_notes);
+}
+
+void Staff::update()
+{
+   std::vector<std::vector<NoteOctave>> pending;
+   {
+      std::lock_guard lock{m_mutex};
+      pending.swap(m_pending_detections);
+   }
+   for (const std::vector<NoteOctave>& detected_notes : pending)
+   {
+      guessNotes(detected_notes);
+   }
+}
+
 void Staff::cheat()
 {
-   guessNote(m_current_note);
+   guessNotes(m_current_notes);
+}
+
+std::vector<NoteOctave> Staff::targetNotes() const
+{
+   std::lock_guard lock{m_mutex};
+   return m_current_notes;
 }
 
 float Staff::feedbackIntensity() const
@@ -245,67 +333,68 @@ float Staff::feedbackIntensity() const
       1.f);
 }
 
-void Staff::drawGlow(sf::RenderTarget& target, float intensity) const
+std::vector<float> Staff::noteOffsets(const std::vector<NoteOctave>& notes) const
 {
-   struct GlowPass
+   std::vector<float> offsets(notes.size(), 0.f);
+   std::vector<std::size_t> order(notes.size());
+   for (std::size_t i = 0; i < order.size(); ++i)
    {
-      float thickness;
-      std::uint8_t alpha;
-   };
-   constexpr std::array<GlowPass, 3> GLOW_PASSES = {{
-      {12.f, 18},
-      {7.f, 30},
-      {3.f, 55},
-   }};
-
-   sf::Text glow = m_note;
-   glow.setFillColor(sf::Color::Transparent);
-   for (const GlowPass& pass : GLOW_PASSES)
-   {
-      glow.setOutlineThickness(pass.thickness);
-      glow.setOutlineColor(sf::Color{
-         255,
-         232,
-         150,
-         static_cast<std::uint8_t>(static_cast<float>(pass.alpha) * intensity),
-      });
-      target.draw(glow);
+      order.at(i) = i;
    }
+   std::ranges::sort(order, [&](std::size_t left, std::size_t right) {
+      return mapNoteToStaffIndex(notes.at(left)) < mapNoteToStaffIndex(notes.at(right));
+   });
+
+   // Offset adjacent staff positions (seconds) so whole-note heads do not
+   // overlap, which can happen in inverted seventh chords and wide voicings.
+   for (std::size_t i = 1; i < order.size(); ++i)
+   {
+      const std::size_t previous = order.at(i - 1);
+      const std::size_t current = order.at(i);
+      const int distance =
+         mapNoteToStaffIndex(notes.at(current))
+         - mapNoteToStaffIndex(notes.at(previous));
+      if (distance <= 1 and offsets.at(previous) == 0.f)
+      {
+         offsets.at(current) = m_height * 0.18f;
+      }
+   }
+   return offsets;
 }
 
-void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
+sf::Vector2f Staff::notePosition(NoteOctave note, float x_offset) const
 {
-   const int ghost_staff_position = mapNoteToStaffIndex(m_ghost_note);
-   const float x = m_height * 0.4f;
-   const float y =
-      HEIGHT_OFFSET + m_y1 - ((ghost_staff_position * m_note_height) / 2.f)
-      + (m_height * 0.8f);
+   const int staff_position = mapNoteToStaffIndex(note);
+   return {
+      (m_height * 0.4f) + x_offset,
+      HEIGHT_OFFSET + m_y1 - ((staff_position * m_note_height) / 2.f)
+         + (m_height * 0.8f),
+   };
+}
 
-   const auto ghost_alpha =
-      static_cast<std::uint8_t>(static_cast<float>(GHOST_NOTE_ALPHA) * intensity);
-   const auto ledger_alpha =
-      static_cast<std::uint8_t>(static_cast<float>(GHOST_LEDGER_ALPHA) * intensity);
+void Staff::drawNote(
+   sf::RenderTarget& target,
+   NoteOctave note,
+   sf::Color color,
+   float x_offset) const
+{
+   const sf::Vector2f position = notePosition(note, x_offset);
+   sf::Text glyph = m_note;
+   glyph.setPosition(position);
+   glyph.setFillColor(color);
+   target.draw(glyph);
 
-   if (ghost_staff_position >= 0 and ghost_staff_position <= MAX_STAFF_POSITION)
-   {
-      drawLedgerLines(target, ghost_staff_position, ledger_alpha);
-   }
-
-   const sf::Color ghost_color{160, 195, 255, ghost_alpha};
-
-   sf::Text ghost = m_note;
-   ghost.setPosition({x, y});
-   ghost.setFillColor(ghost_color);
-   target.draw(ghost);
-
-   switch (getModifier(m_ghost_note.note))
+   switch (getModifier(note.note))
    {
    case NoteModifier::FLAT:
    {
       sf::Text modifier = m_modifier;
       modifier.setString(sf::String{glyphs::FLAT});
-      modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.25f)});
-      modifier.setFillColor(ghost_color);
+      modifier.setPosition({
+         position.x + (m_height * 0.15f),
+         position.y + (m_height * 0.25f),
+      });
+      modifier.setFillColor(color);
       target.draw(modifier);
       break;
    }
@@ -313,8 +402,11 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    {
       sf::Text modifier = m_modifier;
       modifier.setString(sf::String{glyphs::SHARP});
-      modifier.setPosition({x + (m_height * 0.15f), y + (m_height * 0.32f)});
-      modifier.setFillColor(ghost_color);
+      modifier.setPosition({
+         position.x + (m_height * 0.15f),
+         position.y + (m_height * 0.32f),
+      });
+      modifier.setFillColor(color);
       target.draw(modifier);
       break;
    }
@@ -323,20 +415,91 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    }
 }
 
+void Staff::drawGlow(
+   sf::RenderTarget& target,
+   const std::vector<NoteOctave>& notes,
+   float intensity) const
+{
+   struct GlowPass
+   {
+      float thickness;
+      std::uint8_t alpha;
+   };
+   constexpr std::array<GlowPass, 3> GLOW_PASSES = {{
+      {12.f, 24},
+      {7.f, 42},
+      {3.f, 76},
+   }};
+
+   const std::vector<float> offsets = noteOffsets(notes);
+   for (std::size_t i = 0; i < notes.size(); ++i)
+   {
+      const NoteOctave& note = notes.at(i);
+      sf::Text glow = m_note;
+      glow.setPosition(notePosition(note, offsets.at(i)));
+      glow.setFillColor(sf::Color::Transparent);
+      for (const GlowPass& pass : GLOW_PASSES)
+      {
+         glow.setOutlineThickness(pass.thickness);
+         glow.setOutlineColor(sf::Color{
+            165,
+            255,
+            160,
+            static_cast<std::uint8_t>(static_cast<float>(pass.alpha) * intensity),
+         });
+         target.draw(glow);
+      }
+   }
+}
+
+void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
+{
+   if (m_ghost_notes.empty())
+   {
+      return;
+   }
+
+   const auto ghost_alpha =
+      static_cast<std::uint8_t>(static_cast<float>(GHOST_NOTE_ALPHA) * intensity);
+   const auto ledger_alpha =
+      static_cast<std::uint8_t>(static_cast<float>(GHOST_LEDGER_ALPHA) * intensity);
+
+   int min_position = mapNoteToStaffIndex(m_ghost_notes.front());
+   int max_position = min_position;
+   for (const NoteOctave& note : m_ghost_notes)
+   {
+      const int position = mapNoteToStaffIndex(note);
+      min_position = std::min(min_position, position);
+      max_position = std::max(max_position, position);
+   }
+   if (max_position >= 0 and min_position <= MAX_STAFF_POSITION)
+   {
+      drawLedgerLines(target, min_position, max_position, ledger_alpha);
+   }
+
+   const sf::Color ghost_color{160, 195, 255, ghost_alpha};
+   const std::vector<float> offsets = noteOffsets(m_ghost_notes);
+   for (std::size_t i = 0; i < m_ghost_notes.size(); ++i)
+   {
+      drawNote(target, m_ghost_notes.at(i), ghost_color, offsets.at(i));
+   }
+}
+
 void Staff::drawLedgerLines(
    sf::RenderTarget& target,
-   int staff_position,
+   int min_staff_position,
+   int max_staff_position,
    std::uint8_t alpha) const
 {
    // Keep the original ledger-line visibility rules. For very low/high notes,
    // both a single and a triple ledger glyph are drawn at the shared position.
-   const bool down_3 = staff_position <= 1;
-   const bool down_2 = not down_3 and staff_position <= 3;
-   const bool down_1 = not down_2 and staff_position <= 5;
+   const bool down_3 = min_staff_position <= 1;
+   const bool down_2 = not down_3 and min_staff_position <= 3;
+   const bool down_1 = not down_2 and min_staff_position <= 5;
 
-   const bool up_3 = staff_position >= 21;
-   const bool up_2 = not up_3 and staff_position >= 19;
-   const bool up_1 = not up_2 and staff_position >= 17;
+   const bool up_3 = max_staff_position >= 21;
+   const bool up_2 = not up_3 and max_staff_position >= 19;
+   const bool up_1 = not up_2 and max_staff_position >= 17;
 
    const auto draw = [&](const sf::Text& ledger) {
       if (alpha == 255)
@@ -386,9 +549,13 @@ void Staff::drawFeedback(sf::RenderTarget& target, float intensity) const
    switch (m_feedback)
    {
    case Feedback::CORRECT:
-      drawGlow(target, intensity);
+      drawGlow(target, m_current_notes, intensity);
       break;
    case Feedback::INCORRECT:
+      if (not m_matched_notes.empty())
+      {
+         drawGlow(target, m_matched_notes, intensity * 0.65f);
+      }
       drawGhost(target, intensity);
       break;
    case Feedback::NONE:
@@ -399,15 +566,31 @@ void Staff::drawFeedback(sf::RenderTarget& target, float intensity) const
 void Staff::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) const
 {
    target.draw(m_set_name);
+   target.draw(m_set_detail);
    target.draw(m_hint);
    target.draw(m_hint_secondary);
    target.draw(m_cleff);
    target.draw(m_lines);
-   if (m_display_note)
+   if (m_display_note and not m_current_notes.empty())
    {
-      drawLedgerLines(target, m_staff_position);
+      int min_position = mapNoteToStaffIndex(m_current_notes.front());
+      int max_position = min_position;
+      for (const NoteOctave& note : m_current_notes)
+      {
+         const int position = mapNoteToStaffIndex(note);
+         min_position = std::min(min_position, position);
+         max_position = std::max(max_position, position);
+      }
+      drawLedgerLines(target, min_position, max_position);
       drawFeedback(target, feedbackIntensity());
-      target.draw(m_note);
-      target.draw(m_modifier);
+      const std::vector<float> offsets = noteOffsets(m_current_notes);
+      for (std::size_t i = 0; i < m_current_notes.size(); ++i)
+      {
+         drawNote(
+            target,
+            m_current_notes.at(i),
+            sf::Color{255, 215, 90},
+            offsets.at(i));
+      }
    }
 }

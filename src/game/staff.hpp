@@ -6,6 +6,7 @@
 #include <SFML/System/Clock.hpp>
 
 #include <cstdint>
+#include <mutex>
 #include <vector>
 
 class Staff : public sf::Drawable
@@ -17,8 +18,12 @@ public:
 
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
-   void guessNote(NoteOctave detected_note);
+   // Called from the audio thread; detections are queued and applied on the
+   // main thread in update() so UI/font state is never touched cross-thread.
+   void queueDetection(const std::vector<NoteOctave>& detected_notes);
+   void update();
    void cheat();
+   std::vector<NoteOctave> targetNotes() const;
 
 private:
    enum class Feedback
@@ -28,24 +33,40 @@ private:
       INCORRECT
    };
 
-   void drawCurrentNote();
+   void drawCurrentNotes();
    void drawLedgerLines(
       sf::RenderTarget& target,
-      int staff_position,
+      int min_staff_position,
+      int max_staff_position,
       std::uint8_t alpha = 255) const;
    void drawFeedback(sf::RenderTarget& target, float intensity) const;
-   void drawGlow(sf::RenderTarget& target, float intensity) const;
+   void drawGlow(
+      sf::RenderTarget& target,
+      const std::vector<NoteOctave>& notes,
+      float intensity) const;
    void drawGhost(sf::RenderTarget& target, float intensity) const;
+   void drawNote(
+      sf::RenderTarget& target,
+      NoteOctave note,
+      sf::Color color,
+      float x_offset) const;
+   sf::Vector2f notePosition(NoteOctave note, float x_offset) const;
+   std::vector<float> noteOffsets(const std::vector<NoteOctave>& notes) const;
    float feedbackIntensity() const;
 
    void setCorrectFeedback();
-   void setIncorrectFeedback(NoteOctave detected_note);
+   void setIncorrectFeedback(const std::vector<NoteOctave>& detected_notes);
    void setRandomNote();
+   void guessNotes(const std::vector<NoteOctave>& detected_notes);
 
    std::vector<NoteSet> m_note_sets;
 
-   NoteOctave m_current_note{Note::A, -1};
-   int m_staff_position{0};
+   mutable std::mutex m_mutex;
+   std::vector<std::vector<NoteOctave>> m_pending_detections;
+
+   std::vector<NoteOctave> m_current_notes;
+   std::vector<NoteOctave> m_matched_notes;
+   std::vector<NoteOctave> m_ghost_notes;
 
    sf::Vector2f m_view_size;
    float m_height;
@@ -53,6 +74,7 @@ private:
    float m_note_height;
 
    sf::Text m_set_name;
+   sf::Text m_set_detail;
    sf::Text m_hint;
    sf::Text m_hint_secondary;
    sf::Text m_cleff;
@@ -69,7 +91,6 @@ private:
    bool m_display_note{false};
 
    Feedback m_feedback{Feedback::NONE};
-   NoteOctave m_ghost_note{Note::A, -1};
 
    sf::Clock m_clock;
    sf::Clock m_feedback_clock;

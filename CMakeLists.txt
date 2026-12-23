@@ -32,6 +32,7 @@ add_executable(StaffFlashcard
     src/audio/audioProcessor.cpp
     src/audio/audioSetup.cpp
     src/game/staff.cpp
+    src/music/chords.cpp
     src/music/types.cpp
     src/ui/clickable.cpp
     src/ui/staffSetup.cpp)

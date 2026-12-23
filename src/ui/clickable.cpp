@@ -79,6 +79,12 @@ sf::Vector2f Clickable::getSize() const
    return m_background.getSize();
 }
 
+void Clickable::setText(const std::string& text)
+{
+   m_text.setString(text);
+   setSize(m_background.getSize());
+}
+
 void Clickable::setChecked(bool checked)
 {
    if (not m_toggles)

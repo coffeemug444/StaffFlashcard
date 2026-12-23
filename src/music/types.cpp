@@ -203,6 +203,29 @@ std::vector<NoteOctave> notesInOctaves(std::span<const Note> notes, std::span<co
    return out;
 }
 
+int openStringNoteIndex(int string)
+{
+   bs_assert(string >= 0 && string < std::ssize(OPEN_STRING_INDEXES));
+   if (string < 0 or string >= std::ssize(OPEN_STRING_INDEXES))
+   {
+      std::unreachable();
+   }
+   return OPEN_STRING_INDEXES.at(static_cast<std::size_t>(string));
+}
+
+NoteOctave noteAtStringFret(int string, int fret, Note spelling)
+{
+   bs_assert(fret >= 0);
+   const int absolute_note = openStringNoteIndex(string) + fret;
+   const int letter = letterIndex(spelling);
+   const int natural_offset = (NATURAL_TONES.at(static_cast<std::size_t>(letter)) + 5) % 12;
+   const int modifier = static_cast<int>(getModifier(spelling));
+   const int octave = (absolute_note - natural_offset - modifier) / 12;
+   const NoteOctave result{spelling, octave};
+   bs_assert(noteOctaveIndex(result) == absolute_note);
+   return result;
+}
+
 std::vector<NoteOctave> noteOctavesForString(int string)
 {
    std::vector<NoteOctave> out;
