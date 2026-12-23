@@ -88,6 +88,8 @@ private:
    sf::Text m_note;
    sf::Text m_modifier;
 
+   mutable sf::RenderTexture m_ghost_texture;
+
    bool m_display_note{false};
 
    Feedback m_feedback{Feedback::NONE};

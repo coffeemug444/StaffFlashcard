@@ -22,7 +22,6 @@ constexpr int CORRECT_GUESSES_TO_ADVANCE = 3;
 constexpr float FEEDBACK_HOLD_MILLISECONDS = 120.f;
 constexpr float FEEDBACK_FADE_MILLISECONDS = 220.f;
 constexpr std::uint8_t GHOST_NOTE_ALPHA = 90;
-constexpr std::uint8_t GHOST_LEDGER_ALPHA = 50;
 
 } // namespace
 
@@ -461,8 +460,17 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
 
    const auto ghost_alpha =
       static_cast<std::uint8_t>(static_cast<float>(GHOST_NOTE_ALPHA) * intensity);
-   const auto ledger_alpha =
-      static_cast<std::uint8_t>(static_cast<float>(GHOST_LEDGER_ALPHA) * intensity);
+
+   const sf::Vector2u texture_size{
+      static_cast<unsigned>(m_view_size.x),
+      static_cast<unsigned>(m_view_size.y),
+   };
+   if (m_ghost_texture.getSize() != texture_size)
+   {
+      const bool resized = m_ghost_texture.resize(texture_size);
+      bs_assert(resized);
+   }
+   m_ghost_texture.clear(sf::Color::Transparent);
 
    int min_position = mapNoteToStaffIndex(m_ghost_notes.front());
    int max_position = min_position;
@@ -474,15 +482,22 @@ void Staff::drawGhost(sf::RenderTarget& target, float intensity) const
    }
    if (max_position >= 0 and min_position <= MAX_STAFF_POSITION)
    {
-      drawLedgerLines(target, min_position, max_position, ledger_alpha);
+      drawLedgerLines(m_ghost_texture, min_position, max_position);
    }
 
-   const sf::Color ghost_color{160, 195, 255, ghost_alpha};
+   const sf::Color ghost_color{160, 195, 255};
    const std::vector<float> offsets = noteOffsets(m_ghost_notes);
    for (std::size_t i = 0; i < m_ghost_notes.size(); ++i)
    {
-      drawNote(target, m_ghost_notes.at(i), ghost_color, offsets.at(i));
+      drawNote(m_ghost_texture, m_ghost_notes.at(i), ghost_color, offsets.at(i));
    }
+   m_ghost_texture.display();
+
+   // Composite the whole ghost layer once so overlapping glyphs do not
+   // accumulate opacity; the ledger lines and notes fade as a single image.
+   sf::Sprite ghost_sprite(m_ghost_texture.getTexture());
+   ghost_sprite.setColor(sf::Color{255, 255, 255, ghost_alpha});
+   target.draw(ghost_sprite);
 }
 
 void Staff::drawLedgerLines(
