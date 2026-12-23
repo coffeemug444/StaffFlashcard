@@ -199,6 +199,26 @@ std::vector<std::string> labelsOf(const Range& items, Projection projection = {}
    return out;
 }
 
+ButtonGroup scaleGroup(bool advanced)
+{
+   std::vector<std::string> labels = labelsOf(SCALES, &ScaleSpec::label);
+   if (not advanced)
+   {
+      labels.resize(BASIC_SCALE_COUNT);
+   }
+   return ButtonGroup{labels, SCALE_LAYOUT, ButtonGroup::Choice::SINGLE};
+}
+
+ButtonGroup chordQualityGroup(bool advanced)
+{
+   std::vector<std::string> labels = labelsOf(allChordQualities(), chordQualityButtonLabel);
+   if (not advanced)
+   {
+      labels.resize(BASIC_CHORD_QUALITY_COUNT);
+   }
+   return ButtonGroup{labels, CHORD_QUALITY_LAYOUT, ButtonGroup::Choice::MULTIPLE};
+}
+
 ui::Label makeSectionLabel(std::string_view text, float top)
 {
    ui::Label label{text, 16.f, &theme::Theme::text_secondary, true};
@@ -315,6 +335,7 @@ std::string statusText(const PracticeSelection& selection)
 StaffSetup::StaffSetup(
    const PracticeSelection& selection,
    const PracticeOptions& options,
+   bool advanced,
    Callbacks callbacks)
    : m_callbacks{std::move(callbacks)}
    , m_selection{selection}
@@ -328,13 +349,10 @@ StaffSetup::StaffSetup(
         tabLayout(PracticeSection::PLAY),
         ButtonGroup::Choice::SINGLE}
    , m_roots{labelsOf(ROOT_NOTES, noteName), ROOT_LAYOUT, ButtonGroup::Choice::SINGLE}
-   , m_scales{labelsOf(SCALES, &ScaleSpec::label), SCALE_LAYOUT, ButtonGroup::Choice::SINGLE}
+   , m_scales{scaleGroup(advanced)}
    , m_positions{labelsOf(FRET_POSITION_NAMES), POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
    , m_strings{labelsOf(STRING_NAMES), STRING_LAYOUT, ButtonGroup::Choice::MULTIPLE}
-   , m_chord_qualities{
-        labelsOf(allChordQualities(), chordQualityButtonLabel),
-        CHORD_QUALITY_LAYOUT,
-        ButtonGroup::Choice::MULTIPLE}
+   , m_chord_qualities{chordQualityGroup(advanced)}
    , m_chord_positions{
         labelsOf(FRET_POSITION_NAMES), CHORD_POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
    , m_intervals{
@@ -416,6 +434,27 @@ StaffSetup::StaffSetup(
    };
 
    removeUnavailableChoices(m_selection);
+   if (not advanced)
+   {
+      removeAdvancedChoices(m_selection);
+   }
+   updateWidgets();
+}
+
+void StaffSetup::setAdvanced(bool advanced)
+{
+   m_scales = scaleGroup(advanced);
+   m_chord_qualities = chordQualityGroup(advanced);
+   PracticeSelection selection = m_selection;
+   if (not advanced)
+   {
+      removeAdvancedChoices(selection);
+   }
+   if (selection != m_selection)
+   {
+      m_selection = selection;
+      m_callbacks.selection_changed(m_selection);
+   }
    updateWidgets();
 }
 
@@ -870,7 +909,7 @@ void StaffSetup::updateWidgets()
    const bool in_view = piece != m_piece_files.end() and index >= firstListedPiece()
       and index < firstListedPiece() + (PIECE_ROWS * PIECE_COLUMNS);
    m_pieces.select(in_view ? std::optional{index - firstListedPiece()} : std::nullopt);
-   for (std::size_t i = 0; i < m_selection.chord_qualities.size(); ++i)
+   for (std::size_t i = 0; i < m_chord_qualities.size(); ++i)
    {
       m_chord_qualities.setEnabled(i, isQualityAvailable(m_selection, i));
    }

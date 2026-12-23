@@ -63,6 +63,11 @@ inline constexpr std::array<ScaleSpec, 11> SCALES = {{
    {Key::LOCRIAN, "Locrian", "Locrian"},
 }};
 
+// The first scales of SCALES and the first chord qualities of
+// allChordQualities() are always offered, the others only in advanced mode.
+inline constexpr std::size_t BASIC_SCALE_COUNT = 4;
+inline constexpr std::size_t BASIC_CHORD_QUALITY_COUNT = 2;
+
 // Everything chosen on the setup screen. Choices of inactive modes are kept.
 struct PracticeSelection
 {
@@ -113,6 +118,10 @@ bool isStringAvailable(const PracticeSelection& selection, std::size_t string);
 
 // Deselects the chord qualities, intervals and strings that are not available.
 void removeUnavailableChoices(PracticeSelection& selection);
+
+// Deselects the scale and the chord qualities that are only offered in
+// advanced mode.
+void removeAdvancedChoices(PracticeSelection& selection);
 
 // How many sets the active mode has selected; 0 means it cannot be started.
 int selectionCount(const PracticeSelection& selection);

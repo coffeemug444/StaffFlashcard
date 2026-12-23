@@ -13,7 +13,8 @@ TEST_CASE("settings survive a round trip")
          .window = theme == ThemeName::PAPER
             ? std::optional{WindowPlacement{.x = -20, .y = 40, .width = 1280, .height = 800}}
             : std::nullopt,
-         .fullscreen = theme == ThemeName::PAPER};
+         .fullscreen = theme == ThemeName::PAPER,
+         .advanced = theme == ThemeName::PAPER};
       std::stringstream file;
       writeSettings(file, settings);
       CHECK(readSettings(file) == settings);
@@ -24,6 +25,6 @@ TEST_CASE("damaged settings fall back to defaults")
 {
    std::istringstream file{
       "theme\nnonsense 4\n\ntheme sepia\nsprint maybe\nwindow 1 2 3\n"
-      "window 0 0 -5 600\nwindow a b c d\nwindow 0 0 99999999 600\nfullscreen yes\n"};
+      "window 0 0 -5 600\nwindow a b c d\nwindow 0 0 99999999 600\nfullscreen yes\nadvanced yes\n"};
    CHECK(readSettings(file) == Settings{});
 }

@@ -23,9 +23,11 @@ public:
       std::function<void()> open_progress;
       std::function<void()> open_audio_setup;
       std::function<void()> toggle_theme;
+      // Advanced mode was switched on or off.
+      std::function<void(bool)> set_advanced;
    };
 
-   explicit HomeScreen(Callbacks callbacks);
+   HomeScreen(bool advanced, Callbacks callbacks);
 
    // Shows or hides the list of keys.
    void toggleKeys() { m_show_keys = not m_show_keys; }
@@ -51,6 +53,7 @@ private:
    ui::Label m_subtitle;
    std::array<Card, PRACTICE_SECTION_COUNT> m_cards; // indexed by PracticeSection
    std::vector<Button> m_tools;
+   Checkbox m_advanced;
    std::vector<ui::Label> m_keys;
    bool m_show_keys{false};
 };

@@ -257,16 +257,25 @@ App::App()
    , m_audio_setup{
         [this](const std::string& device) { pickDevice(device); },
         [this] { showHome(); }}
-   , m_home_screen{{
-        .open_section = [this](PracticeSection section) { openSection(section); },
-        .open_tuner = [this] { showTuner(); },
-        .open_progress = [this] { showProgress(); },
-        .open_audio_setup = [this] { showAudioSetup(); },
-        .toggle_theme = [this] { toggleTheme(); },
-     }}
+   , m_home_screen{
+        m_settings.advanced,
+        {
+           .open_section = [this](PracticeSection section) { openSection(section); },
+           .open_tuner = [this] { showTuner(); },
+           .open_progress = [this] { showProgress(); },
+           .open_audio_setup = [this] { showAudioSetup(); },
+           .toggle_theme = [this] { toggleTheme(); },
+           .set_advanced =
+              [this](bool advanced) {
+                 m_settings.advanced = advanced;
+                 saveSettings();
+                 m_staff_setup.setAdvanced(advanced);
+              },
+        }}
    , m_staff_setup{
         loadSelection(),
         m_settings.practice,
+        m_settings.advanced,
         {
            .start = [this](Exercise exercise, std::string name) {
               startExercise(std::move(exercise), std::move(name));

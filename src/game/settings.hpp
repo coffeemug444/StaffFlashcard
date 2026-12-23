@@ -31,6 +31,9 @@ struct Settings
    // Empty until the window was closed once.
    std::optional<WindowPlacement> window{};
    bool fullscreen{false};
+   // Offers the scales and chord qualities beyond the basic ones, see
+   // BASIC_SCALE_COUNT.
+   bool advanced{false};
 
    bool operator==(const Settings&) const = default;
 };

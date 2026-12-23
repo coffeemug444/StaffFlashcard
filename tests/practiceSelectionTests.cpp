@@ -69,6 +69,25 @@ TEST_CASE("top three strings excludes seventh chords")
    }
 }
 
+TEST_CASE("without advanced mode only the basic scales and chords stay chosen")
+{
+   // What is basic comes first in both lists.
+   CHECK(SCALES.at(BASIC_SCALE_COUNT - 1).key == Key::MINOR_PENTATONIC);
+   CHECK(SCALES.at(BASIC_SCALE_COUNT).key == Key::HARMONIC_MINOR);
+   CHECK(allChordQualities()[BASIC_CHORD_QUALITY_COUNT - 1] == ChordQuality::MINOR);
+   CHECK(allChordQualities()[BASIC_CHORD_QUALITY_COUNT] == ChordQuality::DIMINISHED);
+
+   PracticeSelection selection = parse("mode 3\nroots 0\nscales 6\nqualities 1 2 8\n");
+   removeAdvancedChoices(selection);
+   CHECK_FALSE(selection.scale.has_value());
+   CHECK(selection.root == 0);
+   CHECK(selection.chord_qualities == std::array<bool, 9>{false, true});
+
+   selection = parse("roots 0\nscales 3\n");
+   removeAdvancedChoices(selection);
+   CHECK(selection.scale == 3);
+}
+
 TEST_CASE("there is a flag for every chord quality")
 {
    CHECK(PracticeSelection{}.chord_qualities.size() == allChordQualities().size());

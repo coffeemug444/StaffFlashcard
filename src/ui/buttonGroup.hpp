@@ -2,6 +2,7 @@
 
 #include "ui/widgets.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -30,14 +31,18 @@ public:
 
    ButtonGroup(const std::vector<std::string>& labels, const Layout& layout, Choice choice);
 
+   std::size_t size() const { return m_buttons.size(); }
+
    std::optional<std::size_t> selected() const;
    void select(std::optional<std::size_t> index);
 
+   // A group may have fewer buttons than flags: the flags without a button
+   // are not set.
    template <std::size_t N>
    std::array<bool, N> flags() const
    {
       std::array<bool, N> out{};
-      for (std::size_t i = 0; i < N; ++i)
+      for (std::size_t i = 0; i < std::min(N, m_buttons.size()); ++i)
       {
          out.at(i) = m_buttons.at(i).checked();
       }
@@ -47,7 +52,7 @@ public:
    template <std::size_t N>
    void setFlags(const std::array<bool, N>& flags)
    {
-      for (std::size_t i = 0; i < N; ++i)
+      for (std::size_t i = 0; i < std::min(N, m_buttons.size()); ++i)
       {
          m_buttons.at(i).setChecked(flags.at(i));
       }

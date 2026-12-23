@@ -45,6 +45,7 @@ public:
    StaffSetup(
       const PracticeSelection& selection,
       const PracticeOptions& options,
+      bool advanced,
       Callbacks callbacks);
    // m_pages points to other members.
    StaffSetup(const StaffSetup&) = delete;
@@ -64,6 +65,11 @@ public:
    // What a running import is doing; nullopt if none runs. Until it has ended
    // no other can be started.
    void setImportProgress(const std::optional<std::string>& progress);
+
+   // Offers every scale and chord quality, or only the basic ones. Those are
+   // other buttons then, so like setPieces() this must not be called from a
+   // callback of this screen.
+   void setAdvanced(bool advanced);
 
    // Shows the section, with the mode that was last used in it.
    void showSection(PracticeSection section);

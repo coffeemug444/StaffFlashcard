@@ -3,6 +3,7 @@
 #include "ui/canvas.hpp"
 #include "ui/shapes.hpp"
 #include "ui/theme.hpp"
+#include "ui/tooltip.hpp"
 
 #include <string_view>
 #include <utility>
@@ -26,6 +27,15 @@ constexpr float CARD_LINE_HEIGHT = 26.f;
 constexpr float TOOLS_TOP = 386.f;
 constexpr sf::Vector2f TOOL_SIZE{130.f, 38.f};
 constexpr float TOOL_GAP = 10.f;
+constexpr std::size_t TOOL_COUNT = 5;
+// The option stands right of the tools, in line with them.
+constexpr float CHECKBOX_SIZE = 26.f;
+constexpr sf::Vector2f ADVANCED_POSITION{
+   LEFT + (static_cast<float>(TOOL_COUNT) * (TOOL_SIZE.x + TOOL_GAP)) + 14.f,
+   TOOLS_TOP + ((TOOL_SIZE.y - CHECKBOX_SIZE) / 2.f)};
+constexpr float TOOLTIP_GAP = 8.f;
+constexpr std::string_view ADVANCED_TOOLTIP =
+   "Adds the modes and other minor scales, and diminished, augmented and 7th chords.";
 
 constexpr sf::FloatRect KEYS_PANEL{{LEFT, 446.f}, {WIDTH, 164.f}};
 constexpr float KEYS_PADDING = 34.f;
@@ -75,7 +85,7 @@ constexpr std::array<KeySpec, 10> KEYS = {{
 
 } // namespace
 
-HomeScreen::HomeScreen(Callbacks callbacks)
+HomeScreen::HomeScreen(bool advanced, Callbacks callbacks)
    : m_callbacks{std::move(callbacks)}
    , m_title{"Staff Flashcard", 30.f, &theme::Theme::text_primary, true}
    , m_subtitle{"What would you like to do?", 16.f, &theme::Theme::text_secondary}
@@ -89,6 +99,7 @@ HomeScreen::HomeScreen(Callbacks callbacks)
          .title = {CARDS[1].title, 26.f, &theme::Theme::text_title, true},
          .lines = {}},
      }}
+   , m_advanced{"Advanced mode"}
 {
    m_title.placeLeft(LEFT, TITLE_TOP);
    m_subtitle.placeLeft(LEFT, SUBTITLE_TOP);
@@ -122,12 +133,14 @@ HomeScreen::HomeScreen(Callbacks callbacks)
          TOOLS_TOP,
       });
    };
-   m_tools.reserve(5);
+   m_tools.reserve(TOOL_COUNT);
    add_tool("Tuner", [this] { m_callbacks.open_tuner(); });
    add_tool("Progress", [this] { m_callbacks.open_progress(); });
    add_tool("Audio input", [this] { m_callbacks.open_audio_setup(); });
    add_tool("Theme", [this] { m_callbacks.toggle_theme(); });
    add_tool("Keys", [this] { toggleKeys(); });
+   m_advanced.setPosition(ADVANCED_POSITION);
+   m_advanced.setChecked(advanced);
 
    for (std::size_t i = 0; i < KEYS.size(); ++i)
    {
@@ -153,6 +166,7 @@ void HomeScreen::forEachButton(void (Interactive::*handler)(sf::Vector2f), sf::V
    {
       (tool.*handler)(pos);
    }
+   (m_advanced.*handler)(pos);
 }
 
 void HomeScreen::mouseMoved(sf::Vector2f pos)
@@ -167,7 +181,12 @@ void HomeScreen::mouseDown(sf::Vector2f pos)
 
 void HomeScreen::mouseUp(sf::Vector2f pos)
 {
+   const bool was_advanced = m_advanced.checked();
    forEachButton(&Interactive::mouseUp, pos);
+   if (m_advanced.checked() != was_advanced)
+   {
+      m_callbacks.set_advanced(m_advanced.checked());
+   }
 }
 
 void HomeScreen::draw(sf::RenderTarget& target, sf::RenderStates states) const
@@ -187,6 +206,7 @@ void HomeScreen::draw(sf::RenderTarget& target, sf::RenderStates states) const
    {
       target.draw(tool, states);
    }
+   target.draw(m_advanced, states);
    if (m_show_keys)
    {
       const theme::Theme& theme = theme::current();
@@ -195,5 +215,13 @@ void HomeScreen::draw(sf::RenderTarget& target, sf::RenderStates states) const
       {
          target.draw(key, states);
       }
+   }
+   if (m_advanced.hovered())
+   {
+      const sf::FloatRect option = m_advanced.bounds();
+      ui::drawTooltip(
+         target,
+         {option.position.x, option.position.y + option.size.y + TOOLTIP_GAP},
+         ADVANCED_TOOLTIP);
    }
 }

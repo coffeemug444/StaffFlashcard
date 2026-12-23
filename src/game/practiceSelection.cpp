@@ -358,6 +358,18 @@ void removeUnavailableChoices(PracticeSelection& selection)
    }
 }
 
+void removeAdvancedChoices(PracticeSelection& selection)
+{
+   if (selection.scale.has_value() and *selection.scale >= BASIC_SCALE_COUNT)
+   {
+      selection.scale.reset();
+   }
+   for (std::size_t i = BASIC_CHORD_QUALITY_COUNT; i < selection.chord_qualities.size(); ++i)
+   {
+      selection.chord_qualities.at(i) = false;
+   }
+}
+
 int selectionCount(const PracticeSelection& selection)
 {
    switch (selection.mode)
