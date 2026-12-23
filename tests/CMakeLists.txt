@@ -11,7 +11,11 @@ add_executable(flashcard_tests
     musicTests.cpp
     noteDetectorTests.cpp
     practiceSelectionTests.cpp
-    practiceSessionTests.cpp)
+    practiceSessionTests.cpp
+    recordingTests.cpp)
 target_link_libraries(flashcard_tests PRIVATE flashcard_core doctest::doctest)
+
+target_compile_definitions(flashcard_tests PRIVATE
+    SAMPLE_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/samples")
 
 add_test(NAME flashcard_tests COMMAND flashcard_tests)
