@@ -43,10 +43,17 @@ else()
     if(NOT WIN32)
         target_compile_options(StaffFlashcard PRIVATE -pg)
     endif()
+    if(MINGW)
+        target_link_options(StaffFlashcard PRIVATE -static -static-libgcc -static-libstdc++)
+    endif()
 endif()
 
 target_link_libraries(StaffFlashcard PRIVATE SFML::Graphics SFML::Window SFML::System SFML::Audio)
 target_link_libraries(StaffFlashcard PRIVATE fmt::fmt)
+
+if(WIN32)
+    set_target_properties(StaffFlashcard PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 
 target_include_directories(StaffFlashcard PRIVATE ${CMAKE_SOURCE_DIR}/src)
 
