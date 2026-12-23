@@ -14,7 +14,7 @@ public:
    explicit PracticeScreen(const PracticeSession& session);
 
    // Call this when a session starts.
-   void reset(bool animate_notes, ui::TimePoint now);
+   void reset(ui::TimePoint now);
    // Call this once per frame, after the session has been updated.
    void update(ui::TimePoint now);
 
@@ -25,7 +25,6 @@ public:
 
 private:
    const PracticeSession& m_session;
-   bool m_animate_notes{true};
    ui::TimePoint m_now;
    StaffView m_staff_view;
    ReactingNotes m_reacting_notes;

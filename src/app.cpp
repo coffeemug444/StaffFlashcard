@@ -278,6 +278,8 @@ void App::switchStage(Stage stage)
 {
    beginTransition();
    m_stage = stage;
+   // The mouse may have moved since the screen was last shown.
+   currentScreen().mouseMoved(m_window.mapPixelToCoords(sf::Mouse::getPosition(m_window)));
 }
 
 void App::toggleTheme()
@@ -345,7 +347,7 @@ void App::startExercise(Exercise exercise, std::string name)
    publishTarget();
    if (listen())
    {
-      m_practice_screen.reset(m_settings.practice.animate_notes, Clock::now());
+      m_practice_screen.reset(Clock::now());
       switchStage(Stage::RUNNING);
    }
 }

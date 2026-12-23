@@ -55,6 +55,8 @@ private:
    };
 
    PracticeSelection readWidgets() const;
+   // Explains the option under the mouse, if there is one.
+   void drawOptionTooltip(sf::RenderTarget& target) const;
    void updateWidgets();
    const Page& currentPage() const;
    // Calls a member function on every visible widget.
@@ -76,7 +78,6 @@ private:
    Checkbox m_top_three_strings;
    Checkbox m_smart;
    Checkbox m_hint_option;
-   Checkbox m_animate;
    Checkbox m_sprint;
    Button m_back_button;
    Button m_start_button;

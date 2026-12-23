@@ -20,10 +20,9 @@ Use the Practice Setup window to choose what to practise:
 - **Chords**: pick one or more chord qualities and one or more fret positions. All roots and all strings are included automatically. Includes major, minor, diminished, augmented, and seventh chords on any combination of strings; voicings must be played at the exact written pitches and octaves. The **Top 3 strings only** checkbox restricts voicings to the highest three strings and disables seventh-chord qualities.
 - **Freeplay**: pick a key, then play anything to see it on the staff. Notes outside the key show accidentals.
 
-Below the choices are some options:
+Below the choices are some options; hover over one to see what it does:
 - **Smart practice**: notes and chords that you answer slowly come up more often.
 - **Fretboard hint**: after five seconds, a fretboard shows where to play. Never shown during a sprint.
-- **Animated notes**: answered notes fly off and new ones glide in.
 - **60-second sprint**: answer as many as you can in a minute. The best score is kept for each exercise.
 
 Press **Start Practice** (or Enter) to begin, then play the notes or chords as they appear on the staff. Recognised notes glow. When practising single notes, wrong notes appear as faint ghosts. After at least five answers, leaving the exercise shows a summary: a heatmap of the fretboard with your answer times, and your slowest notes or chords.

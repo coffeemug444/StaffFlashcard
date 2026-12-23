@@ -41,6 +41,8 @@ public:
    void setString(std::string_view text) { m_text.setString(std::string{text}); }
    void setColor(ColorRole color) { m_color = color; }
 
+   float width() const { return m_text.getGlobalBounds().size.x; }
+
    // These align the visible ink rather than the text origin. Call them again
    // after changing the string.
    void placeLeft(float x, float top) { place({x, top}, {0.f, 0.f}); }

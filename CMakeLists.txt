@@ -86,6 +86,7 @@ add_executable(StaffFlashcard
     src/ui/staffView.cpp
     src/ui/summaryScreen.cpp
     src/ui/theme.cpp
+    src/ui/tooltip.cpp
     src/ui/tunerScreen.cpp)
 target_link_libraries(StaffFlashcard PRIVATE
     flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)

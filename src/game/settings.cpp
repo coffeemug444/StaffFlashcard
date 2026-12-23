@@ -16,13 +16,12 @@ struct Flag
    bool* value;
 };
 
-std::array<Flag, 4> flagsOf(Settings& settings)
+std::array<Flag, 3> flagsOf(Settings& settings)
 {
    return {{
       {.key = "smart_practice", .value = &settings.practice.smart},
       {.key = "sprint", .value = &settings.practice.sprint},
       {.key = "fretboard_hint", .value = &settings.practice.fretboard_hint},
-      {.key = "animate_notes", .value = &settings.practice.animate_notes},
    }};
 }
 

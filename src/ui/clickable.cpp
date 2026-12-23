@@ -77,18 +77,18 @@ void Clickable::setEnabled(bool enabled)
 
 void Clickable::mouseMoved(sf::Vector2f pos)
 {
-   m_hovered = hovering(pos);
+   m_hovered = bounds().contains(pos);
 }
 
 void Clickable::mouseDown(sf::Vector2f pos)
 {
-   m_hovered = hovering(pos);
+   m_hovered = bounds().contains(pos);
    m_pressing = m_enabled and m_hovered;
 }
 
 void Clickable::mouseUp(sf::Vector2f pos)
 {
-   m_hovered = hovering(pos);
+   m_hovered = bounds().contains(pos);
    const bool clicked = m_pressing and m_hovered;
    m_pressing = false;
    if (clicked)
@@ -114,9 +114,15 @@ void Clickable::draw(sf::RenderTarget& target, sf::RenderStates states) const
    target.draw(text, states);
 }
 
-bool Clickable::hovering(sf::Vector2f pos) const
+sf::FloatRect Clickable::bounds() const
 {
-   return m_rect.contains(pos);
+   sf::FloatRect bounds = m_rect;
+   if (m_text_left.has_value())
+   {
+      const sf::FloatRect text = m_text.getGlobalBounds();
+      bounds.size.x = text.position.x + text.size.x - m_rect.position.x;
+   }
+   return bounds;
 }
 
 const theme::ButtonColors& Clickable::colors() const

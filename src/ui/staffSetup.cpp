@@ -4,6 +4,7 @@
 #include "ui/canvas.hpp"
 #include "ui/shapes.hpp"
 #include "ui/theme.hpp"
+#include "ui/tooltip.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -41,8 +42,8 @@ constexpr sf::Vector2f TOP_THREE_POSITION{CONTENT_LEFT, 424.f};
 
 constexpr float OPTIONS_TOP = 464.f;
 constexpr float HINT_OPTION_X = 270.f;
-constexpr float ANIMATE_X = 470.f;
-constexpr float SPRINT_X = 680.f;
+constexpr float SPRINT_X = 470.f;
+constexpr float TOOLTIP_GAP = 8.f;
 
 constexpr sf::Vector2f TUNER_BUTTON_SIZE{96.f, 34.f};
 constexpr sf::Vector2f TUNER_BUTTON_POSITION{720.f, 30.f}; // beside the theme button
@@ -205,7 +206,6 @@ StaffSetup::StaffSetup(
    , m_top_three_strings{"Top 3 strings only"}
    , m_smart{"Smart practice"}
    , m_hint_option{"Fretboard hint"}
-   , m_animate{"Animated notes"}
    , m_sprint{"60-second sprint"}
    , m_back_button{
         "Back", [this] { m_callbacks.back(); }, {BACK_BUTTON_WIDTH, ui::BUTTON_HEIGHT}}
@@ -241,8 +241,6 @@ StaffSetup::StaffSetup(
    m_smart.setChecked(options.smart);
    m_hint_option.setPosition({HINT_OPTION_X, OPTIONS_TOP});
    m_hint_option.setChecked(options.fretboard_hint);
-   m_animate.setPosition({ANIMATE_X, OPTIONS_TOP});
-   m_animate.setChecked(options.animate_notes);
    m_tuner_button.setPosition(TUNER_BUTTON_POSITION);
    m_sprint.setPosition({SPRINT_X, OPTIONS_TOP});
    m_sprint.setChecked(options.sprint);
@@ -261,18 +259,18 @@ StaffSetup::StaffSetup(
    };
    page(PracticeMode::FREEPLAY) = key_page;
    key_page.widgets.append_range(
-      std::array<Interactive*, 4>{&m_smart, &m_hint_option, &m_animate, &m_sprint});
+      std::array<Interactive*, 3>{&m_smart, &m_hint_option, &m_sprint});
    page(PracticeMode::SCALES) = key_page;
    page(PracticeMode::POSITIONS) = {
-      .widgets = {&m_positions, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_animate, &m_sprint},
+      .widgets = {&m_positions, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_sprint},
       .labels = {&m_position_label, &m_accidentals_label},
    };
    page(PracticeMode::STRINGS) = {
-      .widgets = {&m_strings, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_animate, &m_sprint},
+      .widgets = {&m_strings, &m_sharps, &m_flats, &m_smart, &m_hint_option, &m_sprint},
       .labels = {&m_string_label, &m_accidentals_label},
    };
    page(PracticeMode::CHORDS) = {
-      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings, &m_smart, &m_hint_option, &m_animate, &m_sprint},
+      .widgets = {&m_chord_qualities, &m_chord_positions, &m_top_three_strings, &m_smart, &m_hint_option, &m_sprint},
       .labels = {&m_chord_quality_label, &m_chord_position_label},
    };
 
@@ -374,7 +372,6 @@ void StaffSetup::mouseUp(sf::Vector2f pos)
       .smart = m_smart.checked(),
       .sprint = m_sprint.checked(),
       .fretboard_hint = m_hint_option.checked(),
-      .animate_notes = m_animate.checked(),
    };
    if (options != m_options)
    {
@@ -407,5 +404,37 @@ void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates states) const
    for (const Interactive* widget : currentPage().widgets)
    {
       target.draw(*widget, states);
+   }
+   drawOptionTooltip(target);
+}
+
+void StaffSetup::drawOptionTooltip(sf::RenderTarget& target) const
+{
+   struct Tooltip
+   {
+      const Checkbox* option;
+      std::string_view text;
+   };
+   const std::array<Tooltip, 4> tooltips = {{
+      {&m_top_three_strings, "Only chords on the G, B and high e strings. Leaves out 7th chords."},
+      {&m_smart, "The notes and chords you are slowest at come up more often."},
+      {&m_hint_option, "Shows where to play on the fretboard if you are stuck for 5 seconds."},
+      {&m_sprint, "Answer as many as you can in a minute, without hints. Keeps your best score."},
+   }};
+   for (const Tooltip& tooltip : tooltips)
+   {
+      if (tooltip.option->hovered()
+          and std::ranges::contains(currentPage().widgets, tooltip.option))
+      {
+         // Placed where it does not cover other controls.
+         const sf::FloatRect option = tooltip.option->bounds();
+         const sf::Vector2f position = tooltip.option == &m_top_three_strings
+            ? sf::Vector2f{
+                 option.position.x + option.size.x + TOOLTIP_GAP,
+                 option.getCenter().y - (ui::TOOLTIP_HEIGHT / 2.f)}
+            : sf::Vector2f{
+                 option.position.x, option.position.y + option.size.y + TOOLTIP_GAP};
+         ui::drawTooltip(target, position, tooltip.text);
+      }
    }
 }

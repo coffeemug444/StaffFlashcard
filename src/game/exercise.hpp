@@ -47,8 +47,6 @@ struct PracticeOptions
    bool sprint{false};
    // Show where to play after a few seconds.
    bool fretboard_hint{true};
-   // Let answered notes fly off and new ones glide in.
-   bool animate_notes{true};
 
    bool operator==(const PracticeOptions&) const = default;
 };

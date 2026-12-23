@@ -29,6 +29,9 @@ class Clickable : public Interactive
 {
 public:
    bool checked() const { return m_checked; }
+   bool hovered() const { return m_hovered; }
+   // The area that reacts to the mouse, including any text beside the control.
+   sf::FloatRect bounds() const;
 
    void setPosition(sf::Vector2f pos);
    void setSize(sf::Vector2f size);
@@ -63,7 +66,6 @@ protected:
    virtual void onClick() {}
 
 private:
-   bool hovering(sf::Vector2f pos) const;
    const theme::ButtonColors& colors() const;
    void placeText();
 
