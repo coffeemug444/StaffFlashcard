@@ -8,7 +8,8 @@ FetchContent_MakeAvailable(doctest)
 
 add_executable(flashcard_tests
     main.cpp
-    musicTests.cpp)
+    musicTests.cpp
+    noteDetectorTests.cpp)
 target_link_libraries(flashcard_tests PRIVATE flashcard_core doctest::doctest)
 
 add_test(NAME flashcard_tests COMMAND flashcard_tests)
