@@ -2,6 +2,7 @@
 
 #include "bs_assert.hpp"
 #include "music/glyphs.hpp"
+#include "ui/animation.hpp"
 #include "ui/canvas.hpp"
 #include "ui/fretboardView.hpp"
 #include "ui/text.hpp"
@@ -81,12 +82,13 @@ void drawLine(
    int staff_position,
    float left,
    float width,
-   sf::Color color)
+   sf::Color color,
+   const sf::RenderStates& states = {})
 {
    sf::RectangleShape line{{width, LINE_THICKNESS}};
    line.setPosition({left, staffY(staff_position) - (LINE_THICKNESS / 2.f)});
    line.setFillColor(color);
-   target.draw(line);
+   target.draw(line, states);
 }
 
 char32_t accidentalGlyph(NoteModifier modifier)
@@ -244,6 +246,7 @@ StaffView::StaffView()
 void StaffView::draw(
    sf::RenderTarget& target,
    const PracticeSession& session,
+   const Style& style,
    PracticeSession::TimePoint now) const
 {
    drawTexts(target, session);
@@ -256,7 +259,9 @@ void StaffView::draw(
    }
 
    const theme::Theme& theme = theme::current();
-   drawLedgerLines(target, session.notes(), theme.ledger);
+   const sf::RenderStates states{style.transform};
+   drawLedgerLines(
+      target, session.notes(), ui::faded(theme.ledger, style.opacity), states);
 
    const float intensity = session.feedbackIntensity(now);
    if (intensity > 0.f)
@@ -266,15 +271,29 @@ void StaffView::draw(
          std::vector<NoteOctave> notes;
          std::ranges::transform(
             session.notes(), std::back_inserter(notes), &SpelledNote::note);
-         drawGlow(target, notes, intensity);
+         drawGlow(target, notes, style, intensity);
       }
       else
       {
-         drawGlow(target, session.matchedNotes(), intensity);
+         drawGlow(target, session.matchedNotes(), style, intensity);
          drawGhosts(target, session.ghostNotes(), intensity);
       }
    }
-   drawNotes(target, session.notes(), theme.note);
+   drawNotes(target, session.notes(), ui::faded(theme.note, style.opacity), states);
+}
+
+sf::Vector2f StaffView::centerOf(std::span<const SpelledNote> notes)
+{
+   const auto position = [](const SpelledNote& note) { return mapNoteToStaffIndex(note.note); };
+   const auto [lowest, highest] = std::ranges::minmax(notes, {}, position);
+   return {NOTE_X, (staffY(position(lowest)) + staffY(position(highest))) / 2.f};
+}
+
+float StaffView::heightOf(std::span<const SpelledNote> notes)
+{
+   const auto position = [](const SpelledNote& note) { return mapNoteToStaffIndex(note.note); };
+   const auto [lowest, highest] = std::ranges::minmax(notes, {}, position);
+   return staffY(position(lowest)) - staffY(position(highest));
 }
 
 void StaffView::drawTexts(sf::RenderTarget& target, const PracticeSession& session)
@@ -377,25 +396,27 @@ void StaffView::drawStaff(sf::RenderTarget& target, const Exercise& exercise)
 void StaffView::drawLedgerLines(
    sf::RenderTarget& target,
    std::span<const SpelledNote> notes,
-   sf::Color color)
+   sf::Color color,
+   const sf::RenderStates& states)
 {
    const auto position = [](const SpelledNote& note) { return mapNoteToStaffIndex(note.note); };
    const auto [lowest, highest] = std::ranges::minmax(notes, {}, position);
    const float left = NOTE_X - (LEDGER_WIDTH / 2.f);
    for (int line = BOTTOM_LINE - 2; line >= position(lowest); line -= 2)
    {
-      drawLine(target, line, left, LEDGER_WIDTH, color);
+      drawLine(target, line, left, LEDGER_WIDTH, color, states);
    }
    for (int line = TOP_LINE + 2; line <= position(highest); line += 2)
    {
-      drawLine(target, line, left, LEDGER_WIDTH, color);
+      drawLine(target, line, left, LEDGER_WIDTH, color, states);
    }
 }
 
 void StaffView::drawNotes(
    sf::RenderTarget& target,
    std::span<const SpelledNote> notes,
-   sf::Color color)
+   sf::Color color,
+   const sf::RenderStates& states)
 {
    std::vector<NoteOctave> positions;
    std::ranges::transform(notes, std::back_inserter(positions), &SpelledNote::note);
@@ -406,13 +427,13 @@ void StaffView::drawNotes(
    {
       const sf::Vector2f origin = notePosition(positions.at(i), offsets.at(i)) - NOTE_CENTER;
       head.setPosition(origin);
-      target.draw(head);
+      target.draw(head, states);
       if (notes[i].accidental.has_value())
       {
          sf::Text accidental =
             makeGlyph(accidentalGlyph(*notes[i].accidental), ACCIDENTAL_SIZE, color);
          accidental.setPosition(origin + ACCIDENTAL_OFFSET);
-         target.draw(accidental);
+         target.draw(accidental, states);
       }
    }
 }
@@ -420,16 +441,17 @@ void StaffView::drawNotes(
 void StaffView::drawGlow(
    sf::RenderTarget& target,
    const std::vector<NoteOctave>& notes,
+   const Style& style,
    float intensity) const
 {
    const std::vector<float> offsets = noteOffsets(notes);
    sf::Sprite glow{m_glow_texture};
    glow.setOrigin(GLOW_TEXTURE_SIZE / 2.f);
-   glow.setColor(withAlpha(theme::current().glow, 255.f * intensity));
+   glow.setColor(ui::faded(style.glow, intensity * style.opacity));
    for (std::size_t i = 0; i < notes.size(); ++i)
    {
       glow.setPosition(notePosition(notes.at(i), offsets.at(i)));
-      target.draw(glow);
+      target.draw(glow, sf::RenderStates{style.transform});
    }
 }
 

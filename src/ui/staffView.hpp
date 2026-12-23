@@ -11,12 +11,30 @@
 class StaffView
 {
 public:
+   // How to draw the current notes.
+   struct Style
+   {
+      sf::Color glow;
+      sf::Transform transform{};
+      float opacity{1.f};
+   };
+
    StaffView();
 
    void draw(
       sf::RenderTarget& target,
       const PracticeSession& session,
+      const Style& style,
       PracticeSession::TimePoint now) const;
+
+   static void drawNotes(
+      sf::RenderTarget& target,
+      std::span<const SpelledNote> notes,
+      sf::Color color,
+      const sf::RenderStates& states = {});
+   // The center of the note heads, and the distance between the outermost ones.
+   static sf::Vector2f centerOf(std::span<const SpelledNote> notes);
+   static float heightOf(std::span<const SpelledNote> notes);
 
 private:
    static void drawTexts(sf::RenderTarget& target, const PracticeSession& session);
@@ -32,14 +50,12 @@ private:
    static void drawLedgerLines(
       sf::RenderTarget& target,
       std::span<const SpelledNote> notes,
-      sf::Color color);
-   static void drawNotes(
-      sf::RenderTarget& target,
-      std::span<const SpelledNote> notes,
-      sf::Color color);
+      sf::Color color,
+      const sf::RenderStates& states = {});
    void drawGlow(
       sf::RenderTarget& target,
       const std::vector<NoteOctave>& notes,
+      const Style& style,
       float intensity) const;
    void drawGhosts(
       sf::RenderTarget& target,

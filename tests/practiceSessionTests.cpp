@@ -227,3 +227,54 @@ TEST_CASE("the places to play are revealed after five seconds")
    session.start(Freeplay{}, START);
    CHECK_FALSE(session.isRevealed(START + 60s));
 }
+
+TEST_CASE("the streak grows with quick answers and ends with a mistake")
+{
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   PracticeSession::TimePoint now = START;
+   session.start(positionPractice(1), now);
+   CHECK(session.targetNumber() == 1);
+   const auto answer = [&](std::chrono::milliseconds delay) {
+      now += delay;
+      while (not session.handleDetection(session.target(), now)) {}
+   };
+   const std::array wrong = {NoteOctave{Note::Fs, 2}};
+   const auto play_wrong_note = [&](int times) {
+      now += 1s;
+      for (int i = 0; i < times; ++i)
+      {
+         session.handleDetection(wrong, now);
+      }
+   };
+
+   const std::vector<NoteOctave> first = session.target();
+   answer(1s);
+   answer(1s);
+   CHECK(session.streak() == 2);
+   CHECK(session.targetNumber() == 3);
+
+   session.handleDetection(session.target(), now + 1s);
+   CHECK(session.lockOnProgress() == doctest::Approx(1.0 / 3.0));
+   play_wrong_note(2);
+   CHECK(session.lockOnProgress() == 0.f);
+   CHECK(session.streak() == 2);
+   play_wrong_note(1);
+   CHECK(session.streak() == 0);
+
+   answer(1s);
+   CHECK(session.streak() == 1);
+   answer(6s); // the places were revealed
+   CHECK(session.streak() == 0);
+
+   const std::vector<NoteOctave> ringing = session.target();
+   answer(1s);
+   for (int i = 0; i < 5; ++i)
+   {
+      session.handleDetection(ringing, now + 1s);
+   }
+   CHECK(session.streak() == 1);
+   session.skip(now + 1s);
+   CHECK(session.wasSkipped());
+   CHECK(session.streak() == 0);
+}

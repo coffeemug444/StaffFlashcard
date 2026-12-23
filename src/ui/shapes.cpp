@@ -54,12 +54,12 @@ void drawRing(
    sf::RenderTarget& target,
    sf::Vector2f center,
    float radius,
+   float thickness,
    float progress,
    sf::Color fill,
    sf::Color track)
 {
    constexpr std::size_t SEGMENTS = 64;
-   const float thickness = radius * 0.24f;
    const auto draw_arc = [&](float turns, sf::Color color) {
       sf::VertexArray strip{sf::PrimitiveType::TriangleStrip};
       for (std::size_t i = 0; i <= SEGMENTS; ++i)

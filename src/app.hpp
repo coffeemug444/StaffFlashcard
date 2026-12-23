@@ -7,8 +7,8 @@
 #include "game/practiceSession.hpp"
 #include "game/settings.hpp"
 #include "ui/audioSetup.hpp"
+#include "ui/practiceScreen.hpp"
 #include "ui/staffSetup.hpp"
-#include "ui/staffView.hpp"
 #include "ui/summaryScreen.hpp"
 #include "ui/widgets.hpp"
 
@@ -80,8 +80,7 @@ private:
    void drawTransition();
    void drawHoldGesture(sf::RenderTarget& target) const;
 
-   // The current screen, or nullptr while running.
-   Interactive* currentScreen();
+   Interactive& currentScreen();
 
    Settings m_settings;
    sf::RenderWindow m_window;
@@ -100,6 +99,6 @@ private:
 
    AudioSetup m_audio_setup;
    StaffSetup m_staff_setup;
-   StaffView m_staff_view;
+   PracticeScreen m_practice_screen; // uses m_session
    SummaryScreen m_summary_screen;
 };

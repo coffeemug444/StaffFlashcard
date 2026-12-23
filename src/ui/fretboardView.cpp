@@ -1,5 +1,6 @@
 #include "fretboardView.hpp"
 
+#include "ui/animation.hpp"
 #include "ui/text.hpp"
 #include "ui/theme.hpp"
 
@@ -23,12 +24,6 @@ constexpr float NUT_THICKNESS = 5.f;
 constexpr float MAX_MARKER_RADIUS = 11.f;
 constexpr std::array INLAY_FRETS = {3, 5, 7, 9};
 constexpr int DOUBLE_INLAY_FRET = 12;
-
-sf::Color faded(sf::Color color, float opacity)
-{
-   color.a = static_cast<std::uint8_t>(std::round(static_cast<float>(color.a) * opacity));
-   return color;
-}
 
 void fillRect(sf::RenderTarget& target, const sf::FloatRect& rect, sf::Color color)
 {

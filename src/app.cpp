@@ -31,6 +31,7 @@ constexpr std::chrono::duration<float> TRANSITION_TIME{0.15f};
 // Next to the start button of the setup and summary screens.
 constexpr sf::Vector2f HOLD_RING_CENTER{696.f, 585.f};
 constexpr float HOLD_RING_RADIUS = 13.f;
+constexpr float HOLD_RING_THICKNESS = 3.f;
 // Hides the ring while a low E is played in passing.
 constexpr float MIN_VISIBLE_SKIP_PROGRESS = 0.2f;
 
@@ -116,6 +117,13 @@ App::App()
                  saveSettings();
               },
         }}
+   , m_practice_screen{
+        m_session,
+        m_settings.effects,
+        [this](const EffectSettings& effects) {
+           m_settings.effects = effects;
+           saveSettings();
+        }}
    , m_summary_screen{
         [this] { restartExercise(); }, [this] { showPracticeSetup(); }}
 {
@@ -140,6 +148,7 @@ void App::run()
       if (m_stage == Stage::RUNNING)
       {
          updateSession();
+         m_practice_screen.update(m_channel.latest(), Clock::now());
       }
       draw();
    }
@@ -185,10 +194,7 @@ void App::sendToWidgets(void (Interactive::*handler)(sf::Vector2f), sf::Vector2i
 {
    const sf::Vector2f pos = m_window.mapPixelToCoords(pixel);
    (m_theme_button.*handler)(pos);
-   if (Interactive* screen = currentScreen())
-   {
-      (screen->*handler)(pos);
-   }
+   (currentScreen().*handler)(pos);
 }
 
 void App::handleKeyPressed(const sf::Event::KeyPressed& event)
@@ -242,14 +248,7 @@ void App::drawStage(sf::RenderTarget& target)
 {
    target.clear(theme::current().background);
    target.setView(ui::canvasView(target.getSize()));
-   if (const Interactive* screen = currentScreen())
-   {
-      target.draw(*screen);
-   }
-   else
-   {
-      m_staff_view.draw(target, m_session, Clock::now());
-   }
+   target.draw(currentScreen());
    drawHoldGesture(target);
    target.draw(m_theme_button);
 }
@@ -264,7 +263,13 @@ void App::drawHoldGesture(sf::RenderTarget& target) const
    }
    const theme::Theme& theme = theme::current();
    ui::drawRing(
-      target, HOLD_RING_CENTER, HOLD_RING_RADIUS, progress, theme.glow, theme.panel_outline);
+      target,
+      HOLD_RING_CENTER,
+      HOLD_RING_RADIUS,
+      HOLD_RING_THICKNESS,
+      progress,
+      theme.glow,
+      theme.panel_outline);
    ui::Label label{
       running ? "Skipping" : "Listening: hold the open low E",
       14.f,
@@ -378,6 +383,7 @@ void App::startExercise(Exercise exercise, std::string name)
    publishTarget();
    if (listen())
    {
+      m_practice_screen.reset(Clock::now());
       switchStage(Stage::RUNNING);
    }
 }
@@ -507,14 +513,14 @@ void App::publishTarget()
    m_channel.setTarget(m_session.target());
 }
 
-Interactive* App::currentScreen()
+Interactive& App::currentScreen()
 {
    switch (m_stage)
    {
-   case Stage::AUDIO_SETUP: return &m_audio_setup;
-   case Stage::PRACTICE_SETUP: return &m_staff_setup;
-   case Stage::RUNNING: return nullptr;
-   case Stage::SUMMARY: return &m_summary_screen;
+   case Stage::AUDIO_SETUP: return m_audio_setup;
+   case Stage::PRACTICE_SETUP: return m_staff_setup;
+   case Stage::RUNNING: return m_practice_screen;
+   case Stage::SUMMARY: return m_summary_screen;
    }
    std::unreachable();
 }

@@ -21,6 +21,7 @@ void drawRing(
    sf::RenderTarget& target,
    sf::Vector2f center,
    float radius,
+   float thickness,
    float progress,
    sf::Color fill,
    sf::Color track);

@@ -1,5 +1,6 @@
 #include "summaryScreen.hpp"
 
+#include "ui/animation.hpp"
 #include "ui/canvas.hpp"
 #include "ui/fretboardView.hpp"
 #include "ui/theme.hpp"
@@ -41,14 +42,7 @@ sf::Color heatColor(float seconds)
    const theme::Theme& theme = theme::current();
    const float heat =
       std::clamp((seconds - FAST_SECONDS) / (SLOW_SECONDS - FAST_SECONDS), 0.f, 1.f);
-   const auto mix = [&](std::uint8_t fast, std::uint8_t slow) {
-      return static_cast<std::uint8_t>(std::lround(std::lerp(fast, slow, heat)));
-   };
-   return {
-      mix(theme.heat_fast.r, theme.heat_slow.r),
-      mix(theme.heat_fast.g, theme.heat_slow.g),
-      mix(theme.heat_fast.b, theme.heat_slow.b),
-   };
+   return ui::mixColors(theme.heat_fast, theme.heat_slow, heat);
 }
 
 } // namespace

@@ -13,6 +13,7 @@ using Milliseconds = std::chrono::duration<float, std::milli>;
 
 constexpr auto NEW_TARGET_TIMEOUT = 500ms;
 constexpr int CORRECT_GUESSES_TO_ADVANCE = 3;
+constexpr int WRONG_GUESSES_TO_MISS = 3;
 constexpr Milliseconds FEEDBACK_HOLD = 120ms;
 constexpr Milliseconds FEEDBACK_FADE = 220ms;
 
@@ -72,6 +73,10 @@ void PracticeSession::start(Exercise exercise, TimePoint now, PracticeOptions op
    m_exercise = std::move(exercise);
    m_options = options;
    m_answers.clear();
+   m_target_number = 0;
+   m_skipped = false;
+   m_streak = 0;
+   m_previous_pitches.clear();
    m_notes.clear();
    m_places.clear();
    m_recent_notes.clear();
@@ -113,12 +118,22 @@ bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, Time
    }
 
    m_correct_guesses = correct ? m_correct_guesses + 1 : 0;
+   // Chords are often recognised a few notes at a time, which is not a mistake.
+   const bool wrong = not correct and std::holds_alternative<NotePractice>(m_exercise)
+      and pitchSet(detected) != m_previous_pitches;
+   m_wrong_guesses = wrong ? m_wrong_guesses + 1 : 0;
+   if (m_wrong_guesses >= WRONG_GUESSES_TO_MISS)
+   {
+      m_streak = 0;
+   }
    if (m_correct_guesses < CORRECT_GUESSES_TO_ADVANCE)
    {
       return false;
    }
+   m_skipped = false;
    if (not m_cheated)
    {
+      m_streak = isRevealed(now) ? 0 : m_streak + 1;
       recordAnswer(std::chrono::duration<float>{now - m_target_time}.count(), false);
    }
    chooseTarget(now);
@@ -198,8 +213,15 @@ void PracticeSession::skip(TimePoint now)
    {
       return;
    }
+   m_skipped = true;
+   m_streak = 0;
    recordAnswer(PracticeHistory::MISS_SECONDS, true);
    chooseTarget(now);
+}
+
+float PracticeSession::lockOnProgress() const
+{
+   return static_cast<float>(m_correct_guesses) / CORRECT_GUESSES_TO_ADVANCE;
 }
 
 int PracticeSession::score() const
@@ -216,6 +238,8 @@ void PracticeSession::recordAnswer(float seconds, bool skipped)
 
 void PracticeSession::chooseTarget(TimePoint now)
 {
+   m_previous_pitches = pitchSet(target());
+   ++m_target_number;
    if (const auto* notes = std::get_if<NotePractice>(&m_exercise))
    {
       chooseNote(*notes);
@@ -234,6 +258,7 @@ void PracticeSession::chooseTarget(TimePoint now)
    m_target_time = now;
    m_accept_guesses_from = now + NEW_TARGET_TIMEOUT;
    m_correct_guesses = 0;
+   m_wrong_guesses = 0;
    m_feedback = Feedback::NONE;
    m_matched_notes.clear();
    m_ghost_notes.clear();

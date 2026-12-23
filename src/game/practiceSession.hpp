@@ -59,6 +59,16 @@ public:
    // Gives up on the target, which counts as missed, and chooses another.
    void skip(TimePoint now);
 
+   // Counts the targets since the start, from 1.
+   int targetNumber() const { return m_target_number; }
+   // Whether the previous target was skipped.
+   bool wasSkipped() const { return m_skipped; }
+   // How close the target is to being accepted, from 0 to 1.
+   float lockOnProgress() const;
+   // Targets answered in a row without skipping, needing the places to be
+   // revealed or, for single notes, holding a wrong note.
+   int streak() const { return m_streak; }
+
    // The notes the player has to play; empty in freeplay.
    std::vector<NoteOctave> target() const;
 
@@ -126,6 +136,12 @@ private:
 
    TimePoint m_accept_guesses_from;
    int m_correct_guesses{0};
+
+   int m_target_number{0};
+   bool m_skipped{false};
+   int m_streak{0};
+   int m_wrong_guesses{0}; // in a row
+   std::vector<int> m_previous_pitches; // the last target, which may still ring
 
    Feedback m_feedback{Feedback::NONE};
    TimePoint m_feedback_time;
