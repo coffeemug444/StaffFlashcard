@@ -3,6 +3,7 @@
 #include "game/practiceSelection.hpp"
 #include "ui/buttonGroup.hpp"
 #include "ui/interactive.hpp"
+#include "ui/text.hpp"
 #include "ui/widgets.hpp"
 
 #include <SFML/Graphics.hpp>
@@ -31,8 +32,6 @@ public:
    StaffSetup& operator=(StaffSetup&&) = delete;
    ~StaffSetup() override = default;
 
-   static sf::Vector2f size();
-
    // Starts with the current selection if it is complete.
    void activate();
 
@@ -46,7 +45,7 @@ private:
    struct Page
    {
       std::vector<Interactive*> widgets;
-      std::vector<const sf::Text*> labels;
+      std::vector<const ui::Label*> labels;
    };
 
    PracticeSelection readWidgets() const;
@@ -71,18 +70,17 @@ private:
    Button m_back_button;
    Button m_start_button;
 
-   sf::RectangleShape m_panel;
-   sf::Text m_title;
-   sf::Text m_subtitle;
-   sf::Text m_root_label;
-   sf::Text m_scale_label;
-   sf::Text m_position_label;
-   sf::Text m_string_label;
-   sf::Text m_chord_quality_label;
-   sf::Text m_chord_position_label;
-   sf::Text m_accidentals_label;
-   sf::Text m_hint;
-   sf::Text m_status;
+   ui::Label m_title;
+   ui::Label m_subtitle;
+   ui::Label m_root_label;
+   ui::Label m_scale_label;
+   ui::Label m_position_label;
+   ui::Label m_string_label;
+   ui::Label m_chord_quality_label;
+   ui::Label m_chord_position_label;
+   ui::Label m_accidentals_label;
+   ui::Label m_hint;
+   ui::Label m_status;
 
    // Non-owning pointers to the members above, indexed by PracticeMode.
    std::array<Page, PRACTICE_MODE_COUNT> m_pages;

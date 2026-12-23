@@ -1,7 +1,6 @@
 #include "audioSetup.hpp"
 
-#include "ui/text.hpp"
-#include "ui/theme.hpp"
+#include "ui/canvas.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -9,84 +8,60 @@
 namespace
 {
 
-constexpr float PADDING = 22.f;
-constexpr float MIN_WIDTH = 420.f;
-constexpr float TITLE_TOP = 18.f;
-constexpr float SUBTITLE_TOP = 56.f;
-constexpr float LIST_TOP = 94.f;
-
-float widthOf(const sf::Text& text)
-{
-   return text.getGlobalBounds().size.x;
-}
+constexpr float LEFT = ui::CANVAS_MARGIN;
+constexpr float WIDTH = ui::CANVAS_SIZE.x - (2.f * LEFT);
+constexpr float TITLE_TOP = 32.f;
+constexpr float SUBTITLE_TOP = 74.f;
+constexpr float LIST_TOP = 128.f;
+constexpr std::size_t MAX_ROWS = 9;
 
 } // namespace
 
 AudioSetup::AudioSetup(std::function<void(const std::string&)> pick_device)
    : m_pick_device{std::move(pick_device)}
-   , m_title{ui::makeText("Audio Input", 30, theme::TEXT_PRIMARY, true)}
-   , m_subtitle{ui::makeText("", 16, theme::TEXT_SECONDARY)}
-   , m_empty_label{ui::makeText("No audio input devices found.", 18, theme::TEXT_SECONDARY)}
+   , m_title{"Audio Input", 30.f, &theme::Theme::text_primary, true}
+   , m_subtitle{"", 16.f, &theme::Theme::text_secondary}
+   , m_empty_label{"No audio input devices found.", 18.f, &theme::Theme::text_secondary}
 {
+   m_title.placeLeft(LEFT, TITLE_TOP);
+   m_empty_label.placeLeft(LEFT, LIST_TOP);
    setDevices({});
 }
 
 void AudioSetup::setDevices(const std::vector<std::string>& devices)
 {
+   // Fill columns from the top, adding columns when there are many devices.
+   const std::size_t columns = std::max<std::size_t>(1, (devices.size() + MAX_ROWS - 1) / MAX_ROWS);
+   const float column_step = (WIDTH + ui::BUTTON_GAP) / static_cast<float>(columns);
+
    m_buttons.clear();
    m_buttons.reserve(devices.size());
    for (const std::string& device : devices)
    {
-      m_buttons.emplace_back(device, [this, device] { m_pick_device(device); });
+      const std::size_t index = m_buttons.size();
+      Button& button = m_buttons.emplace_back(
+         device,
+         [this, device] { m_pick_device(device); },
+         sf::Vector2f{column_step - ui::BUTTON_GAP, ui::BUTTON_HEIGHT});
+      button.setPosition({
+         LEFT + (static_cast<float>(index / MAX_ROWS) * column_step),
+         LIST_TOP
+            + (static_cast<float>(index % MAX_ROWS) * (ui::BUTTON_HEIGHT + ui::BUTTON_GAP)),
+      });
    }
-   setSubtitle("Choose the input connected to your guitar.", theme::TEXT_SECONDARY);
+   setSubtitle("Choose the input connected to your guitar.", &theme::Theme::text_secondary);
 }
 
 void AudioSetup::showError(const std::string& message)
 {
-   setSubtitle(message, theme::TEXT_ERROR);
+   setSubtitle(message, &theme::Theme::text_error);
 }
 
-void AudioSetup::setSubtitle(const std::string& text, sf::Color color)
+void AudioSetup::setSubtitle(const std::string& text, ui::Label::ColorRole color)
 {
    m_subtitle.setString(text);
-   m_subtitle.setFillColor(color);
-   layOut();
-}
-
-void AudioSetup::layOut()
-{
-   ui::placeLeft(m_title, PADDING, TITLE_TOP);
-   ui::placeLeft(m_subtitle, PADDING, SUBTITLE_TOP);
-   ui::placeLeft(m_empty_label, PADDING, LIST_TOP);
-
-   float content_width = std::max({
-      MIN_WIDTH - (2.f * PADDING),
-      widthOf(m_title),
-      widthOf(m_subtitle),
-      widthOf(m_empty_label),
-   });
-   for (const Button& button : m_buttons)
-   {
-      content_width = std::max(content_width, button.getSize().x);
-   }
-
-   float bottom = LIST_TOP;
-   if (m_buttons.empty())
-   {
-      bottom += m_empty_label.getGlobalBounds().size.y;
-   }
-   for (Button& button : m_buttons)
-   {
-      if (&button != &m_buttons.front())
-      {
-         bottom += ui::BUTTON_GAP;
-      }
-      button.setSize({content_width, ui::BUTTON_HEIGHT});
-      button.setPosition({PADDING, bottom});
-      bottom += ui::BUTTON_HEIGHT;
-   }
-   m_size = {content_width + (2.f * PADDING), bottom + PADDING};
+   m_subtitle.setColor(color);
+   m_subtitle.placeLeft(LEFT, SUBTITLE_TOP);
 }
 
 void AudioSetup::mouseMoved(sf::Vector2f pos)

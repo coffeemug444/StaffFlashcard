@@ -1,19 +1,13 @@
 #include "clickable.hpp"
 
-#include "font.hpp"
-#include "theme.hpp"
+#include "ui/shapes.hpp"
+#include "ui/text.hpp"
 
 namespace
 {
 
-constexpr unsigned TEXT_SIZE = 22;
-constexpr float TEXT_PADDING_X = 12.f;
-
-const theme::Palette& paletteFor(ui::ButtonStyle style)
-{
-   return style == ui::ButtonStyle::PRIMARY ? theme::PRIMARY_PALETTE
-                                            : theme::STANDARD_PALETTE;
-}
+constexpr float TEXT_SIZE = 19.f;
+constexpr float TEXT_PADDING_X = 16.f;
 
 } // namespace
 
@@ -23,85 +17,73 @@ Clickable::Clickable(
    Behaviour behaviour,
    std::optional<float> text_left,
    ui::ButtonStyle style)
-   : m_text{ui::font(), text, TEXT_SIZE}
+   : m_text{ui::makeText(text, TEXT_SIZE, true)}
+   , m_rect{{}, size}
    , m_behaviour{behaviour}
    , m_style{style}
    , m_text_left{text_left}
 {
-   m_text.setStyle(sf::Text::Bold);
-
-   sf::Vector2f background_size = size;
-   if (background_size.x == 0.f and background_size.y == 0.f)
+   if (size == sf::Vector2f{})
    {
-      background_size = {
-         m_text.getLocalBounds().size.x + (2.f * TEXT_PADDING_X),
+      m_rect.size = {
+         m_text.getGlobalBounds().size.x + (2.f * TEXT_PADDING_X),
          ui::BUTTON_HEIGHT,
       };
    }
-   m_background.setOutlineThickness(2.f);
-   setSize(background_size);
-   refreshStyle();
+   placeText();
 }
 
 void Clickable::setPosition(sf::Vector2f pos)
 {
-   const sf::Vector2f diff = pos - m_background.getPosition();
-   m_background.move(diff);
-   m_text.move(diff);
+   m_rect.position = pos;
+   placeText();
 }
 
 void Clickable::setSize(sf::Vector2f size)
 {
-   const sf::Vector2f origin = m_background.getPosition();
-   m_background.setSize(size);
-
-   // Center the glyph bounds rather than the text origin.
-   const sf::FloatRect bounds = m_text.getLocalBounds();
-   const float x = m_text_left.has_value()
-                      ? *m_text_left
-                      : (size.x - bounds.size.x) / 2.f;
-   const float y = (size.y - bounds.size.y) / 2.f;
-   m_text.setPosition({
-      origin.x + x - bounds.position.x,
-      origin.y + y - bounds.position.y,
-   });
+   m_rect.size = size;
+   placeText();
 }
 
 sf::Vector2f Clickable::getSize() const
 {
-   return m_background.getSize();
+   return m_rect.size;
+}
+
+void Clickable::placeText()
+{
+   // Center a capital letter vertically, so that labels with and without
+   // descenders share a baseline.
+   const sf::FloatRect capital = ui::makeText("H", TEXT_SIZE, true).getGlobalBounds();
+   const float y = m_rect.position.y + ((m_rect.size.y - capital.size.y) / 2.f)
+      - capital.position.y;
+
+   m_text.setPosition({0.f, 0.f});
+   const sf::FloatRect bounds = m_text.getGlobalBounds();
+   const float left = m_text_left.value_or((m_rect.size.x - bounds.size.x) / 2.f);
+   m_text.setPosition({m_rect.position.x + left - bounds.position.x, y});
 }
 
 void Clickable::setChecked(bool checked)
 {
    m_checked = checked and m_behaviour != Behaviour::MOMENTARY;
-   refreshStyle();
 }
 
 void Clickable::setEnabled(bool enabled)
 {
    m_enabled = enabled;
-   if (not enabled)
-   {
-      m_pressing = false;
-   }
-   refreshStyle();
+   m_pressing = m_pressing and enabled;
 }
 
 void Clickable::mouseMoved(sf::Vector2f pos)
 {
    m_hovered = hovering(pos);
-   if (not m_pressing)
-   {
-      refreshStyle();
-   }
 }
 
 void Clickable::mouseDown(sf::Vector2f pos)
 {
    m_hovered = hovering(pos);
    m_pressing = m_enabled and m_hovered;
-   refreshStyle();
 }
 
 void Clickable::mouseUp(sf::Vector2f pos)
@@ -114,65 +96,45 @@ void Clickable::mouseUp(sf::Vector2f pos)
       setChecked(m_behaviour == Behaviour::RADIO or not m_checked);
       onClick();
    }
-   refreshStyle();
 }
 
-void Clickable::draw(sf::RenderTarget& target, sf::RenderStates /*states*/) const
+void Clickable::draw(sf::RenderTarget& target, sf::RenderStates states) const
 {
-   target.draw(m_background);
-   target.draw(m_text);
+   const theme::ButtonColors& style = colors();
+   ui::drawRoundedRect(target, m_rect, style.fill, style.outline);
+
+   sf::Text text = m_text;
+   const bool text_is_beside = m_text_left.has_value(); // a checkbox
+   if (text_is_beside and m_checked)
+   {
+      ui::drawTick(target, m_rect, style.text);
+   }
+   text.setFillColor(
+      text_is_beside and m_enabled ? theme::current().text_primary : style.text);
+   target.draw(text, states);
 }
 
 bool Clickable::hovering(sf::Vector2f pos) const
 {
-   return m_background.getGlobalBounds().contains(pos);
+   return m_rect.contains(pos);
 }
 
-void Clickable::refreshStyle()
+const theme::ButtonColors& Clickable::colors() const
 {
+   const theme::Theme& theme = theme::current();
    if (not m_enabled)
    {
-      applyStyle(theme::DISABLED_FILL, theme::DISABLED_OUTLINE);
-      m_text.setFillColor(theme::TEXT_DISABLED);
-      return;
+      return theme.disabled;
    }
-
-   m_text.setFillColor(theme::TEXT_PRIMARY);
-   const theme::Palette& palette = paletteFor(m_style);
-
-   if (m_checked)
-   {
-      if (m_pressing)
-      {
-         applyStyle(palette.pressing_fill, palette.pressing_outline);
-      }
-      else if (m_hovered)
-      {
-         applyStyle(palette.hover_pressed_fill, palette.hover_pressed_outline);
-      }
-      else
-      {
-         applyStyle(palette.pressed_fill, palette.pressed_outline);
-      }
-      return;
-   }
-
+   const theme::ButtonPalette& palette =
+      m_style == ui::ButtonStyle::PRIMARY ? theme.primary : theme.standard;
    if (m_pressing)
    {
-      applyStyle(palette.pressing_fill, palette.pressing_outline);
+      return palette.pressing;
    }
-   else if (m_hovered)
+   if (m_checked)
    {
-      applyStyle(palette.hover_fill, palette.hover_outline);
+      return m_hovered ? palette.checked_hovered : palette.checked;
    }
-   else
-   {
-      applyStyle(palette.fill, palette.outline);
-   }
-}
-
-void Clickable::applyStyle(const sf::Color& fill, const sf::Color& outline)
-{
-   m_background.setFillColor(fill);
-   m_background.setOutlineColor(outline);
+   return m_hovered ? palette.hovered : palette.normal;
 }

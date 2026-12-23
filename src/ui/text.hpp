@@ -1,9 +1,9 @@
 #pragma once
 
 #include "ui/font.hpp"
+#include "ui/theme.hpp"
 
-#include <SFML/Graphics/Color.hpp>
-#include <SFML/Graphics/Text.hpp>
+#include <SFML/Graphics.hpp>
 
 #include <string>
 #include <string_view>
@@ -11,14 +11,14 @@
 namespace ui
 {
 
-inline sf::Text makeText(
-   std::string_view text,
-   unsigned character_size,
-   sf::Color color,
-   bool bold = false)
+// Glyphs are rasterised larger than they are shown, so that they stay sharp
+// when the window is enlarged.
+inline constexpr float TEXT_OVERSAMPLING = 2.f;
+
+inline sf::Text makeText(const sf::String& text, float size, bool bold = false)
 {
-   sf::Text out{font(), std::string{text}, character_size};
-   out.setFillColor(color);
+   sf::Text out{font(), text, static_cast<unsigned>(size * TEXT_OVERSAMPLING)};
+   out.setScale({1.f / TEXT_OVERSAMPLING, 1.f / TEXT_OVERSAMPLING});
    if (bold)
    {
       out.setStyle(sf::Text::Bold);
@@ -26,31 +26,43 @@ inline sf::Text makeText(
    return out;
 }
 
-// The alignment helpers use the local glyph bounds, so the visible ink (rather
-// than the text origin) is aligned to the requested point. They are safe to
-// call repeatedly after the text moves or its string changes.
-inline void placeLeft(sf::Text& text, float x, float top)
+// Text in one of the theme's colours, looked up when it is drawn.
+class Label : public sf::Drawable
 {
-   const sf::FloatRect bounds = text.getLocalBounds();
-   text.setPosition({x - bounds.position.x, top - bounds.position.y});
-}
+public:
+   using ColorRole = sf::Color theme::Theme::*;
 
-inline void placeLeftMiddle(sf::Text& text, float x, float center_y)
-{
-   const sf::FloatRect bounds = text.getLocalBounds();
-   text.setPosition({
-      x - bounds.position.x,
-      center_y - (bounds.size.y / 2.f) - bounds.position.y,
-   });
-}
+   Label(std::string_view text, float size, ColorRole color, bool bold = false)
+      : m_text{makeText(std::string{text}, size, bold)}
+      , m_color{color}
+   {
+   }
 
-inline void placeCentered(sf::Text& text, float center_x, float top)
-{
-   const sf::FloatRect bounds = text.getLocalBounds();
-   text.setPosition({
-      center_x - (bounds.size.x / 2.f) - bounds.position.x,
-      top - bounds.position.y,
-   });
-}
+   void setString(std::string_view text) { m_text.setString(std::string{text}); }
+   void setColor(ColorRole color) { m_color = color; }
+
+   // These align the visible ink rather than the text origin. Call them again
+   // after changing the string.
+   void placeLeft(float x, float top) { place({x, top}, {0.f, 0.f}); }
+   void placeLeftMiddle(float x, float center_y) { place({x, center_y}, {0.f, 0.5f}); }
+   void placeCentered(float center_x, float top) { place({center_x, top}, {0.5f, 0.f}); }
+
+   void draw(sf::RenderTarget& target, sf::RenderStates states) const override
+   {
+      sf::Text text = m_text;
+      text.setFillColor(theme::current().*m_color);
+      target.draw(text, states);
+   }
+
+private:
+   void place(sf::Vector2f point, sf::Vector2f anchor)
+   {
+      const sf::FloatRect bounds = m_text.getGlobalBounds();
+      m_text.move(point - bounds.position - bounds.size.componentWiseMul(anchor));
+   }
+
+   sf::Text m_text;
+   ColorRole m_color;
+};
 
 } // namespace ui

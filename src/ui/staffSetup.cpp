@@ -1,7 +1,8 @@
 #include "staffSetup.hpp"
 
 #include "music/chords.hpp"
-#include "ui/text.hpp"
+#include "ui/canvas.hpp"
+#include "ui/shapes.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
@@ -12,39 +13,37 @@
 namespace
 {
 
-constexpr float WINDOW_WIDTH = 780.f;
-constexpr float WINDOW_HEIGHT = 510.f;
-constexpr float CENTER_X = WINDOW_WIDTH / 2.f;
+constexpr float CENTER_X = ui::CANVAS_SIZE.x / 2.f;
 
-constexpr float TITLE_TOP = 20.f;
-constexpr float SUBTITLE_TOP = 60.f;
+constexpr float TITLE_TOP = 32.f;
+constexpr float SUBTITLE_TOP = 74.f;
 
-constexpr float PANEL_MARGIN = 24.f;
-constexpr float PANEL_TOP = 156.f;
-constexpr float PANEL_WIDTH = WINDOW_WIDTH - (2.f * PANEL_MARGIN);
-constexpr float PANEL_HEIGHT = 260.f;
-constexpr float CONTENT_LEFT = PANEL_MARGIN + 24.f;
+constexpr float PANEL_LEFT = ui::CANVAS_MARGIN;
+constexpr float PANEL_TOP = 178.f;
+constexpr float PANEL_WIDTH = ui::CANVAS_SIZE.x - (2.f * PANEL_LEFT);
+constexpr float PANEL_HEIGHT = 360.f;
+constexpr float CONTENT_LEFT = PANEL_LEFT + 30.f;
 
-constexpr float LABEL_TOP = 174.f;
-constexpr float ROW_TOP = 200.f;
-constexpr float SCALE_LABEL_TOP = 254.f;
-constexpr float SCALE_ROW_TOP = 280.f;
-constexpr float CHECKBOX_TOP = 266.f;
+constexpr float LABEL_TOP = 206.f;
+constexpr float ROW_TOP = 236.f;
+constexpr float SCALE_LABEL_TOP = 310.f;
+constexpr float SCALE_ROW_TOP = 340.f;
+constexpr float CHECKBOX_TOP = 318.f;
 constexpr float CHECKBOX_CENTER_Y = CHECKBOX_TOP + 13.f;
-constexpr float SHARPS_X = 256.f;
-constexpr float FLATS_X = 388.f;
+constexpr float SHARPS_X = 280.f;
+constexpr float FLATS_X = 410.f;
 
-constexpr float CHORD_QUALITY_LABEL_TOP = 162.f;
-constexpr float CHORD_QUALITY_TOP = 182.f;
-constexpr float CHORD_POSITION_LABEL_TOP = 272.f;
-constexpr float CHORD_POSITION_TOP = 292.f;
-constexpr sf::Vector2f TOP_THREE_POSITION{282.f, 338.f};
+constexpr float CHORD_QUALITY_LABEL_TOP = 194.f;
+constexpr float CHORD_QUALITY_TOP = 222.f;
+constexpr float CHORD_POSITION_LABEL_TOP = 334.f;
+constexpr float CHORD_POSITION_TOP = 362.f;
+constexpr sf::Vector2f TOP_THREE_POSITION{CONTENT_LEFT, 424.f};
 
-constexpr float HINT_TOP = 382.f;
-constexpr float FOOTER_TOP = 446.f;
-constexpr float BACK_BUTTON_WIDTH = 104.f;
-constexpr float START_BUTTON_WIDTH = 184.f;
-constexpr float STATUS_X = PANEL_MARGIN + BACK_BUTTON_WIDTH + 16.f;
+constexpr float HINT_TOP = 500.f;
+constexpr float FOOTER_TOP = 564.f;
+constexpr float BACK_BUTTON_WIDTH = 120.f;
+constexpr float START_BUTTON_WIDTH = 200.f;
+constexpr float STATUS_X = PANEL_LEFT + BACK_BUTTON_WIDTH + 20.f;
 
 constexpr float TAB_GAP = 10.f;
 
@@ -77,44 +76,44 @@ constexpr std::array<ModeSpec, PRACTICE_MODE_COUNT> MODES = {{
 constexpr float TAB_COUNT = static_cast<float>(MODES.size());
 constexpr ButtonGroup::Layout TAB_LAYOUT{
    .center_x = CENTER_X,
-   .top = 100.f,
-   .button_size = {(PANEL_WIDTH - ((TAB_COUNT - 1.f) * TAB_GAP)) / TAB_COUNT, 42.f},
+   .top = 118.f,
+   .button_size = {(PANEL_WIDTH - ((TAB_COUNT - 1.f) * TAB_GAP)) / TAB_COUNT, 44.f},
    .gap = TAB_GAP,
    .columns = MODES.size(),
 };
 constexpr ButtonGroup::Layout ROOT_LAYOUT{
    .center_x = CENTER_X,
    .top = ROW_TOP,
-   .button_size = {46.f, ui::BUTTON_HEIGHT},
+   .button_size = {58.f, ui::BUTTON_HEIGHT},
    .gap = ui::BUTTON_GAP,
    .columns = ROOT_NOTES.size(),
 };
 constexpr ButtonGroup::Layout SCALE_LAYOUT{
    .center_x = CENTER_X,
    .top = SCALE_ROW_TOP,
-   .button_size = {240.f, ui::BUTTON_HEIGHT},
+   .button_size = {300.f, ui::BUTTON_HEIGHT},
    .gap = 10.f,
    .columns = 2,
 };
 constexpr ButtonGroup::Layout POSITION_LAYOUT{
    .center_x = CENTER_X,
    .top = ROW_TOP,
-   .button_size = {64.f, ui::BUTTON_HEIGHT},
+   .button_size = {82.f, ui::BUTTON_HEIGHT},
    .gap = ui::BUTTON_GAP,
    .columns = FRET_POSITION_NAMES.size(),
 };
 constexpr ButtonGroup::Layout STRING_LAYOUT{
    .center_x = CENTER_X,
    .top = ROW_TOP,
-   .button_size = {76.f, ui::BUTTON_HEIGHT},
+   .button_size = {110.f, ui::BUTTON_HEIGHT},
    .gap = ui::BUTTON_GAP,
    .columns = STRING_COUNT,
 };
 constexpr ButtonGroup::Layout CHORD_QUALITY_LAYOUT{
    .center_x = CENTER_X,
    .top = CHORD_QUALITY_TOP,
-   .button_size = {132.f, ui::BUTTON_HEIGHT},
-   .gap = 6.f,
+   .button_size = {156.f, ui::BUTTON_HEIGHT},
+   .gap = ui::BUTTON_GAP,
    .columns = 5,
 };
 constexpr ButtonGroup::Layout CHORD_POSITION_LAYOUT = [] {
@@ -135,10 +134,10 @@ std::vector<std::string> labelsOf(const Range& items, Projection projection = {}
    return out;
 }
 
-sf::Text makeSectionLabel(std::string_view text, float top)
+ui::Label makeSectionLabel(std::string_view text, float top)
 {
-   sf::Text label = ui::makeText(text, 18, theme::TEXT_SECONDARY, true);
-   ui::placeLeft(label, CONTENT_LEFT, top);
+   ui::Label label{text, 16.f, &theme::Theme::text_secondary, true};
+   label.placeLeft(CONTENT_LEFT, top);
    return label;
 }
 
@@ -199,11 +198,11 @@ StaffSetup::StaffSetup(const PracticeSelection& selection, Callbacks callbacks)
         [this] { activate(); },
         {START_BUTTON_WIDTH, ui::BUTTON_HEIGHT},
         ui::ButtonStyle::PRIMARY}
-   , m_title{ui::makeText("Practice Setup", 30, theme::TEXT_PRIMARY, true)}
-   , m_subtitle{ui::makeText(
+   , m_title{"Practice Setup", 30.f, &theme::Theme::text_primary, true}
+   , m_subtitle{
         "Pick what you want to practise, then start when you're ready.",
-        16,
-        theme::TEXT_SECONDARY)}
+        16.f,
+        &theme::Theme::text_secondary}
    , m_root_label{makeSectionLabel("Root", LABEL_TOP)}
    , m_scale_label{makeSectionLabel("Scale", SCALE_LABEL_TOP)}
    , m_position_label{makeSectionLabel("Positions", LABEL_TOP)}
@@ -211,25 +210,19 @@ StaffSetup::StaffSetup(const PracticeSelection& selection, Callbacks callbacks)
    , m_chord_quality_label{makeSectionLabel("Chord quality", CHORD_QUALITY_LABEL_TOP)}
    , m_chord_position_label{makeSectionLabel("Positions", CHORD_POSITION_LABEL_TOP)}
    , m_accidentals_label{makeSectionLabel("Include accidentals", CHECKBOX_TOP)}
-   , m_hint{ui::makeText("", 15, theme::TEXT_MUTED)}
-   , m_status{ui::makeText("", 16, theme::TEXT_SECONDARY)}
+   , m_hint{"", 15.f, &theme::Theme::text_muted}
+   , m_status{"", 16.f, &theme::Theme::text_secondary}
 {
-   m_panel.setPosition({PANEL_MARGIN, PANEL_TOP});
-   m_panel.setSize({PANEL_WIDTH, PANEL_HEIGHT});
-   m_panel.setFillColor(theme::PANEL_FILL);
-   m_panel.setOutlineColor(theme::PANEL_OUTLINE);
-   m_panel.setOutlineThickness(2.f);
-
-   ui::placeLeft(m_title, PANEL_MARGIN, TITLE_TOP);
-   ui::placeLeft(m_subtitle, PANEL_MARGIN, SUBTITLE_TOP);
-   ui::placeLeftMiddle(m_accidentals_label, CONTENT_LEFT, CHECKBOX_CENTER_Y);
+   m_title.placeLeft(PANEL_LEFT, TITLE_TOP);
+   m_subtitle.placeLeft(PANEL_LEFT, SUBTITLE_TOP);
+   m_accidentals_label.placeLeftMiddle(CONTENT_LEFT, CHECKBOX_CENTER_Y);
 
    m_sharps.setPosition({SHARPS_X, CHECKBOX_TOP});
    m_flats.setPosition({FLATS_X, CHECKBOX_TOP});
    m_top_three_strings.setPosition(TOP_THREE_POSITION);
-   m_back_button.setPosition({PANEL_MARGIN, FOOTER_TOP});
+   m_back_button.setPosition({PANEL_LEFT, FOOTER_TOP});
    m_start_button.setPosition({
-      WINDOW_WIDTH - PANEL_MARGIN - START_BUTTON_WIDTH,
+      PANEL_LEFT + PANEL_WIDTH - START_BUTTON_WIDTH,
       FOOTER_TOP,
    });
 
@@ -257,11 +250,6 @@ StaffSetup::StaffSetup(const PracticeSelection& selection, Callbacks callbacks)
 
    removeUnavailableQualities(m_selection);
    updateWidgets();
-}
-
-sf::Vector2f StaffSetup::size()
-{
-   return {WINDOW_WIDTH, WINDOW_HEIGHT};
 }
 
 void StaffSetup::activate()
@@ -307,10 +295,10 @@ void StaffSetup::updateWidgets()
    }
 
    m_start_button.setEnabled(selectionCount(m_selection) > 0);
-   m_hint.setString(std::string{specFor(m_selection.mode).hint});
-   ui::placeLeft(m_hint, CONTENT_LEFT, HINT_TOP);
+   m_hint.setString(specFor(m_selection.mode).hint);
+   m_hint.placeLeft(CONTENT_LEFT, HINT_TOP);
    m_status.setString(statusText(m_selection));
-   ui::placeLeftMiddle(m_status, STATUS_X, FOOTER_TOP + (ui::BUTTON_HEIGHT / 2.f));
+   m_status.placeLeftMiddle(STATUS_X, FOOTER_TOP + (ui::BUTTON_HEIGHT / 2.f));
 }
 
 const StaffSetup::Page& StaffSetup::currentPage() const
@@ -357,12 +345,17 @@ void StaffSetup::mouseUp(sf::Vector2f pos)
 
 void StaffSetup::draw(sf::RenderTarget& target, sf::RenderStates states) const
 {
-   target.draw(m_panel, states);
+   const theme::Theme& theme = theme::current();
+   ui::drawRoundedRect(
+      target,
+      {{PANEL_LEFT, PANEL_TOP}, {PANEL_WIDTH, PANEL_HEIGHT}},
+      theme.panel_fill,
+      theme.panel_outline);
    target.draw(m_title, states);
    target.draw(m_subtitle, states);
    target.draw(m_hint, states);
    target.draw(m_status, states);
-   for (const sf::Text* label : currentPage().labels)
+   for (const ui::Label* label : currentPage().labels)
    {
       target.draw(*label, states);
    }

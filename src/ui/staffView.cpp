@@ -2,7 +2,7 @@
 
 #include "bs_assert.hpp"
 #include "music/glyphs.hpp"
-#include "ui/font.hpp"
+#include "ui/canvas.hpp"
 #include "ui/text.hpp"
 #include "ui/theme.hpp"
 
@@ -15,46 +15,41 @@
 namespace
 {
 
-constexpr sf::Vector2f PRACTICE_SIZE{270.f, 510.f};
-constexpr sf::Vector2f FREEPLAY_SIZE{412.f, 510.f};
+constexpr float CENTER_X = ui::CANVAS_SIZE.x / 2.f;
+constexpr float STAFF_LEFT = 220.f;
+constexpr float STAFF_WIDTH = ui::CANVAS_SIZE.x - (2.f * STAFF_LEFT);
 
-// Glyph positions are relative to the size of the staff glyph.
-constexpr float STAFF_HEIGHT = 200.f;
-constexpr float STAFF_TOP = 50.f;
-constexpr float STAFF_Y = STAFF_TOP + (STAFF_HEIGHT * 0.35f);
-constexpr float STAFF_STEP = STAFF_HEIGHT * 0.167f / 2.f;
-constexpr float CLEF_X = STAFF_HEIGHT * 0.8f;
-constexpr float NOTE_X = STAFF_HEIGHT * 0.4f;
-constexpr float LOWEST_NOTE_Y = STAFF_TOP + (STAFF_HEIGHT * 0.85f);
-constexpr float ADJACENT_NOTE_OFFSET = STAFF_HEIGHT * 0.18f;
-constexpr sf::Vector2f ACCIDENTAL_OFFSET{STAFF_HEIGHT * 0.15f, STAFF_HEIGHT * 0.32f};
+// Vertical positions follow from the staff position of a note or line.
+constexpr float LOWEST_NOTE_Y = 442.f;
+constexpr float STAFF_STEP = 16.7f;
+constexpr int BOTTOM_LINE = 7;
+constexpr int TOP_LINE = 15;
+constexpr float LINE_THICKNESS = 2.5f;
+constexpr float LEDGER_WIDTH = 92.f;
 
-constexpr float LEDGER_X = STAFF_HEIGHT * 0.5f;
-constexpr float LEDGER_DOWN_Y = STAFF_TOP + (STAFF_HEIGHT * 1.185f);
-constexpr float LEDGER_UP_Y = STAFF_TOP + (STAFF_HEIGHT * 0.170f);
-constexpr float LEDGER_SPACING = STAFF_HEIGHT * 0.165f;
-constexpr sf::Vector2f LEDGER_SCALE{0.8f, 1.f};
-// The staff positions of the first ledger line on each side.
-constexpr int FIRST_LEDGER_DOWN = 5;
-constexpr int FIRST_LEDGER_UP = 17;
+// Glyph sizes, and the offsets from a glyph's text origin to its center.
+constexpr float GLYPH_SIZE = 200.f;
+constexpr float ACCIDENTAL_SIZE = 160.f;
+constexpr sf::Vector2f NOTE_CENTER{97.5f, 222.f};
+constexpr float CLEF_X = STAFF_LEFT + 170.f;
+constexpr float CLEF_Y = 120.f;
+constexpr sf::Vector2f ACCIDENTAL_OFFSET{30.f, 64.f}; // from the note's origin
 
-constexpr float KEY_SIGNATURE_X = 106.f;
+// Notes stay clear of the longest key signature.
+constexpr float NOTE_X = 560.f;
+constexpr float ADJACENT_NOTE_OFFSET = 36.f;
+constexpr float KEY_SIGNATURE_X = STAFF_LEFT + 116.f;
 constexpr float KEY_SIGNATURE_SPACING = 22.f;
-constexpr float FREEPLAY_NOTE_OFFSET = 30.f;
 
-constexpr float TITLE_TOP = 10.f;
-constexpr float DETAIL_TOP = 32.f;
-constexpr float HINT_TOP = 466.f;
-constexpr float SECOND_HINT_TOP = 484.f;
+constexpr float TITLE_TOP = 26.f;
+constexpr float DETAIL_TOP = 54.f;
+constexpr float HINT_TOP = 584.f;
+constexpr float SECOND_HINT_TOP = 606.f;
 
-constexpr sf::Color TITLE_COLOR{125, 205, 255};
-constexpr sf::Color STAFF_COLOR{95, 130, 235};
-constexpr sf::Color LEDGER_COLOR{70, 100, 190};
-constexpr sf::Color NOTE_COLOR{255, 215, 90};
-constexpr sf::Color GLOW_COLOR{165, 255, 160};
-constexpr sf::Color GHOST_COLOR{160, 195, 255};
 constexpr float GHOST_ALPHA = 90.f;
 constexpr float PARTIAL_MATCH_INTENSITY = 0.65f;
+
+const sf::String NOTE_GLYPH = sf::String{' '} + sf::String{glyphs::WHOLE_NOTE};
 
 sf::Color withAlpha(sf::Color color, float alpha)
 {
@@ -62,12 +57,29 @@ sf::Color withAlpha(sf::Color color, float alpha)
    return color;
 }
 
-sf::Text makeGlyph(const sf::String& glyph, sf::Vector2f position, sf::Color color)
+sf::Text makeGlyph(const sf::String& glyph, float size, sf::Color color)
 {
-   sf::Text text{ui::font(), glyph, static_cast<unsigned>(STAFF_HEIGHT)};
-   text.setPosition(position);
+   sf::Text text = ui::makeText(glyph, size);
    text.setFillColor(color);
    return text;
+}
+
+float staffY(int staff_position)
+{
+   return LOWEST_NOTE_Y - (static_cast<float>(staff_position) * STAFF_STEP);
+}
+
+void drawLine(
+   sf::RenderTarget& target,
+   int staff_position,
+   float left,
+   float width,
+   sf::Color color)
+{
+   sf::RectangleShape line{{width, LINE_THICKNESS}};
+   line.setPosition({left, staffY(staff_position) - (LINE_THICKNESS / 2.f)});
+   line.setFillColor(color);
+   target.draw(line);
 }
 
 char32_t accidentalGlyph(NoteModifier modifier)
@@ -92,12 +104,10 @@ std::string_view hintFor(const Exercise& exercise)
              : "Play the note shown on the staff";
 }
 
+// The center of the note head.
 sf::Vector2f notePosition(NoteOctave note, float x_offset)
 {
-   return {
-      NOTE_X + x_offset,
-      LOWEST_NOTE_Y - (static_cast<float>(mapNoteToStaffIndex(note)) * STAFF_STEP),
-   };
+   return {NOTE_X + x_offset, staffY(mapNoteToStaffIndex(note))};
 }
 
 // Shifts every other note of adjacent staff positions (seconds) sideways so
@@ -125,65 +135,22 @@ std::vector<float> noteOffsets(std::span<const NoteOctave> notes)
    return offsets;
 }
 
-// Ledger lines are two staff positions apart, and there are glyphs for 1 to 3.
-int ledgerLineCount(int positions_beyond_first)
-{
-   return positions_beyond_first < 0 ? 0 : std::min((positions_beyond_first / 2) + 1, 3);
-}
-
-void drawLedgerGlyph(sf::RenderTarget& target, int line_count, float x_offset, float y)
-{
-   constexpr std::array GLYPHS = {
-      glyphs::STAFF_SINGLE, glyphs::STAFF_DOUBLE, glyphs::STAFF_TRIPLE};
-   if (line_count == 0)
-   {
-      return;
-   }
-   sf::Text ledger =
-      makeGlyph(GLYPHS.at(line_count - 1), {LEDGER_X + x_offset, y}, LEDGER_COLOR);
-   ledger.setScale(LEDGER_SCALE);
-   target.draw(ledger);
-}
-
-float noteAreaOffset(const Exercise& exercise)
-{
-   const auto* freeplay = std::get_if<Freeplay>(&exercise);
-   if (freeplay == nullptr)
-   {
-      return 0.f;
-   }
-   const auto accidentals = static_cast<float>(freeplay->key_signature.positions.size());
-   return FREEPLAY_NOTE_OFFSET + (accidentals * KEY_SIGNATURE_SPACING);
-}
-
 } // namespace
-
-StaffView::StaffView()
-   : m_note{makeGlyph(sf::String{' '} + sf::String{glyphs::WHOLE_NOTE}, {}, NOTE_COLOR)}
-   , m_accidental{ui::font(), "", static_cast<unsigned>(STAFF_HEIGHT * 0.8f)}
-{
-}
-
-sf::Vector2f StaffView::sizeFor(const Exercise& exercise)
-{
-   return std::holds_alternative<Freeplay>(exercise) ? FREEPLAY_SIZE : PRACTICE_SIZE;
-}
 
 void StaffView::draw(
    sf::RenderTarget& target,
    const PracticeSession& session,
    PracticeSession::TimePoint now) const
 {
-   const sf::Vector2f view_size = sizeFor(session.exercise());
-   drawTexts(target, session, view_size.x / 2.f);
+   drawTexts(target, session);
    drawStaff(target, session.exercise());
    if (session.notes().empty())
    {
       return;
    }
 
-   const float x_offset = noteAreaOffset(session.exercise());
-   drawLedgerLines(target, session.notes(), x_offset);
+   const theme::Theme& theme = theme::current();
+   drawLedgerLines(target, session.notes(), theme.ledger);
 
    const float intensity = session.feedbackIntensity(now);
    if (intensity > 0.f)
@@ -193,103 +160,98 @@ void StaffView::draw(
          std::vector<NoteOctave> notes;
          std::ranges::transform(
             session.notes(), std::back_inserter(notes), &SpelledNote::note);
-         drawGlow(target, notes, intensity, x_offset);
+         drawGlow(target, notes, intensity);
       }
       else
       {
-         drawGlow(
-            target, session.matchedNotes(), intensity * PARTIAL_MATCH_INTENSITY, x_offset);
-         drawGhosts(target, session.ghostNotes(), intensity, view_size);
+         drawGlow(target, session.matchedNotes(), intensity * PARTIAL_MATCH_INTENSITY);
+         drawGhosts(target, session.ghostNotes(), intensity);
       }
    }
-   drawNotes(target, session.notes(), NOTE_COLOR, x_offset);
+   drawNotes(target, session.notes(), theme.note);
 }
 
-void StaffView::drawTexts(
-   sf::RenderTarget& target,
-   const PracticeSession& session,
-   float center_x)
+void StaffView::drawTexts(sf::RenderTarget& target, const PracticeSession& session)
 {
-   const auto draw = [&](sf::Text text, float top) {
-      ui::placeCentered(text, center_x, top);
-      target.draw(text);
+   const auto draw = [&](std::string_view text, float size, float top,
+                         ui::Label::ColorRole color, bool bold) {
+      ui::Label label{text, size, color, bold};
+      label.placeCentered(CENTER_X, top);
+      target.draw(label);
    };
-   draw(ui::makeText(session.title(), 20, TITLE_COLOR, true), TITLE_TOP);
-   draw(ui::makeText(session.detail(), 12, theme::TEXT_MUTED), DETAIL_TOP);
-   draw(ui::makeText(hintFor(session.exercise()), 12, theme::TEXT_MUTED), HINT_TOP);
-   draw(ui::makeText("Backspace: change setup", 12, theme::TEXT_MUTED), SECOND_HINT_TOP);
+   using theme::Theme;
+   draw(session.title(), 24.f, TITLE_TOP, &Theme::text_title, true);
+   draw(session.detail(), 14.f, DETAIL_TOP, &Theme::text_muted, false);
+   draw(hintFor(session.exercise()), 15.f, HINT_TOP, &Theme::text_secondary, false);
+   draw("Backspace: change setup", 13.f, SECOND_HINT_TOP, &Theme::text_muted, false);
 }
 
-void StaffView::drawStaff(sf::RenderTarget& target, const Exercise& exercise) const
+void StaffView::drawStaff(sf::RenderTarget& target, const Exercise& exercise)
 {
-   const auto* freeplay = std::get_if<Freeplay>(&exercise);
-   const std::size_t staff_glyph_count = freeplay != nullptr ? 3 : 2;
-
-   target.draw(makeGlyph(glyphs::CLEF, {CLEF_X, STAFF_Y}, STAFF_COLOR));
-   target.draw(
-      makeGlyph(std::u32string(staff_glyph_count, glyphs::STAFF), {0.f, STAFF_Y}, STAFF_COLOR));
-   if (freeplay != nullptr)
+   const theme::Theme& theme = theme::current();
+   for (int line = BOTTOM_LINE; line <= TOP_LINE; line += 2)
    {
-      drawKeySignature(target, freeplay->key_signature);
+      drawLine(target, line, STAFF_LEFT, STAFF_WIDTH, theme.staff);
    }
-}
 
-void StaffView::drawKeySignature(
-   sf::RenderTarget& target,
-   const KeySignature& key_signature) const
-{
-   sf::Text accidental = m_accidental;
-   accidental.setString(accidentalGlyph(key_signature.accidental));
-   accidental.setFillColor(STAFF_COLOR);
-   float x = KEY_SIGNATURE_X;
-   for (const NoteOctave& position : key_signature.positions)
+   sf::Text clef = makeGlyph(glyphs::CLEF, GLYPH_SIZE, theme.clef);
+   clef.setPosition({CLEF_X, CLEF_Y});
+   target.draw(clef);
+
+   if (const auto* freeplay = std::get_if<Freeplay>(&exercise))
    {
-      accidental.setPosition({x, notePosition(position, 0.f).y + ACCIDENTAL_OFFSET.y});
-      target.draw(accidental);
-      x += KEY_SIGNATURE_SPACING;
+      const KeySignature& key = freeplay->key_signature;
+      sf::Text accidental =
+         makeGlyph(accidentalGlyph(key.accidental), ACCIDENTAL_SIZE, theme.clef);
+      float x = KEY_SIGNATURE_X;
+      for (const NoteOctave& position : key.positions)
+      {
+         accidental.setPosition(
+            {x, notePosition(position, 0.f).y - NOTE_CENTER.y + ACCIDENTAL_OFFSET.y});
+         target.draw(accidental);
+         x += KEY_SIGNATURE_SPACING;
+      }
    }
 }
 
 void StaffView::drawLedgerLines(
    sf::RenderTarget& target,
    std::span<const SpelledNote> notes,
-   float x_offset)
+   sf::Color color)
 {
-   const auto [lowest, highest] = std::ranges::minmax(
-      notes, {}, [](const SpelledNote& note) { return mapNoteToStaffIndex(note.note); });
-
-   const int down = ledgerLineCount(FIRST_LEDGER_DOWN - mapNoteToStaffIndex(lowest.note));
-   drawLedgerGlyph(target, down, x_offset, LEDGER_DOWN_Y);
-
-   // The glyph's lowest line stays next to the staff, so more lines start higher.
-   const int up = ledgerLineCount(mapNoteToStaffIndex(highest.note) - FIRST_LEDGER_UP);
-   drawLedgerGlyph(
-      target, up, x_offset, LEDGER_UP_Y - (static_cast<float>(up - 1) * LEDGER_SPACING));
+   const auto position = [](const SpelledNote& note) { return mapNoteToStaffIndex(note.note); };
+   const auto [lowest, highest] = std::ranges::minmax(notes, {}, position);
+   const float left = NOTE_X - (LEDGER_WIDTH / 2.f);
+   for (int line = BOTTOM_LINE - 2; line >= position(lowest); line -= 2)
+   {
+      drawLine(target, line, left, LEDGER_WIDTH, color);
+   }
+   for (int line = TOP_LINE + 2; line <= position(highest); line += 2)
+   {
+      drawLine(target, line, left, LEDGER_WIDTH, color);
+   }
 }
 
 void StaffView::drawNotes(
    sf::RenderTarget& target,
    std::span<const SpelledNote> notes,
-   sf::Color color,
-   float x_offset) const
+   sf::Color color)
 {
    std::vector<NoteOctave> positions;
    std::ranges::transform(notes, std::back_inserter(positions), &SpelledNote::note);
    const std::vector<float> offsets = noteOffsets(positions);
 
-   sf::Text head = m_note;
-   head.setFillColor(color);
-   sf::Text accidental = m_accidental;
-   accidental.setFillColor(color);
+   sf::Text head = makeGlyph(NOTE_GLYPH, GLYPH_SIZE, color);
    for (std::size_t i = 0; i < notes.size(); ++i)
    {
-      const sf::Vector2f position = notePosition(positions.at(i), offsets.at(i) + x_offset);
-      head.setPosition(position);
+      const sf::Vector2f origin = notePosition(positions.at(i), offsets.at(i)) - NOTE_CENTER;
+      head.setPosition(origin);
       target.draw(head);
       if (notes[i].accidental.has_value())
       {
-         accidental.setString(accidentalGlyph(*notes[i].accidental));
-         accidental.setPosition(position + ACCIDENTAL_OFFSET);
+         sf::Text accidental =
+            makeGlyph(accidentalGlyph(*notes[i].accidental), ACCIDENTAL_SIZE, color);
+         accidental.setPosition(origin + ACCIDENTAL_OFFSET);
          target.draw(accidental);
       }
    }
@@ -298,8 +260,7 @@ void StaffView::drawNotes(
 void StaffView::drawGlow(
    sf::RenderTarget& target,
    const std::vector<NoteOctave>& notes,
-   float intensity,
-   float x_offset) const
+   float intensity)
 {
    struct GlowPass
    {
@@ -313,15 +274,14 @@ void StaffView::drawGlow(
    }};
 
    const std::vector<float> offsets = noteOffsets(notes);
-   sf::Text glow = m_note;
-   glow.setFillColor(sf::Color::Transparent);
+   sf::Text glow = makeGlyph(NOTE_GLYPH, GLYPH_SIZE, sf::Color::Transparent);
    for (std::size_t i = 0; i < notes.size(); ++i)
    {
-      glow.setPosition(notePosition(notes.at(i), offsets.at(i) + x_offset));
+      glow.setPosition(notePosition(notes.at(i), offsets.at(i)) - NOTE_CENTER);
       for (const GlowPass& pass : GLOW_PASSES)
       {
-         glow.setOutlineThickness(pass.thickness);
-         glow.setOutlineColor(withAlpha(GLOW_COLOR, pass.alpha * intensity));
+         glow.setOutlineThickness(pass.thickness * ui::TEXT_OVERSAMPLING);
+         glow.setOutlineColor(withAlpha(theme::current().glow, pass.alpha * intensity));
          target.draw(glow);
       }
    }
@@ -330,35 +290,30 @@ void StaffView::drawGlow(
 void StaffView::drawGhosts(
    sf::RenderTarget& target,
    std::span<const SpelledNote> notes,
-   float intensity,
-   sf::Vector2f view_size) const
+   float intensity) const
 {
    if (notes.empty())
    {
       return;
    }
 
-   const sf::Vector2u texture_size{view_size};
-   if (m_ghost_texture.getSize() != texture_size)
+   // Composite the whole layer once, at the target's resolution, so that
+   // overlapping shapes do not accumulate opacity.
+   if (m_ghost_texture.getSize() != target.getSize())
    {
-      bs_assert(m_ghost_texture.resize(texture_size), "Could not create the ghost texture");
+      bs_assert(m_ghost_texture.resize(target.getSize()), "Could not create the ghost texture");
    }
-
-   // Composite the whole layer once so that overlapping glyphs do not
-   // accumulate opacity.
+   m_ghost_texture.setView(target.getView());
    m_ghost_texture.clear(sf::Color::Transparent);
-   const bool near_staff = std::ranges::any_of(notes, [](const SpelledNote& note) {
-      const int position = mapNoteToStaffIndex(note.note);
-      return position >= 0 and position <= MAX_STAFF_POSITION + 1;
-   });
-   if (near_staff)
-   {
-      drawLedgerLines(m_ghost_texture, notes, 0.f);
-   }
-   drawNotes(m_ghost_texture, notes, GHOST_COLOR, 0.f);
+   const sf::Color color = theme::current().ghost;
+   drawLedgerLines(m_ghost_texture, notes, color);
+   drawNotes(m_ghost_texture, notes, color);
    m_ghost_texture.display();
 
    sf::Sprite ghosts{m_ghost_texture.getTexture()};
    ghosts.setColor(withAlpha(sf::Color::White, GHOST_ALPHA * intensity));
+   const sf::View view = target.getView();
+   target.setView(sf::View{sf::FloatRect{{0.f, 0.f}, sf::Vector2f{target.getSize()}}});
    target.draw(ghosts);
+   target.setView(view);
 }

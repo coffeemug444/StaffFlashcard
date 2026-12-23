@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/interactive.hpp"
+#include "ui/text.hpp"
 #include "ui/widgets.hpp"
 
 #include <SFML/Graphics.hpp>
@@ -21,21 +22,17 @@ public:
    // Replaces the instructions until the devices are set again.
    void showError(const std::string& message);
 
-   sf::Vector2f size() const { return m_size; }
-
    void mouseMoved(sf::Vector2f pos) override;
    void mouseDown(sf::Vector2f pos) override;
    void mouseUp(sf::Vector2f pos) override;
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
 private:
-   void setSubtitle(const std::string& text, sf::Color color);
-   void layOut();
+   void setSubtitle(const std::string& text, ui::Label::ColorRole color);
 
    std::function<void(const std::string&)> m_pick_device;
    std::vector<Button> m_buttons;
-   sf::Text m_title;
-   sf::Text m_subtitle;
-   sf::Text m_empty_label;
-   sf::Vector2f m_size;
+   ui::Label m_title;
+   ui::Label m_subtitle;
+   ui::Label m_empty_label;
 };

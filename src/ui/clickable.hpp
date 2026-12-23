@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/interactive.hpp"
+#include "ui/theme.hpp"
 
 #include <SFML/Graphics.hpp>
 
@@ -11,7 +12,7 @@
 namespace ui
 {
 
-inline constexpr float BUTTON_HEIGHT = 38.f;
+inline constexpr float BUTTON_HEIGHT = 42.f;
 inline constexpr float BUTTON_GAP = 8.f;
 
 enum class ButtonStyle : std::uint8_t
@@ -63,11 +64,11 @@ protected:
 
 private:
    bool hovering(sf::Vector2f pos) const;
-   void refreshStyle();
-   void applyStyle(const sf::Color& fill, const sf::Color& outline);
+   const theme::ButtonColors& colors() const;
+   void placeText();
 
    sf::Text m_text;
-   sf::RectangleShape m_background;
+   sf::FloatRect m_rect;
    Behaviour m_behaviour;
    ui::ButtonStyle m_style;
    std::optional<float> m_text_left;

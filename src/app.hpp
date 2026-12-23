@@ -3,13 +3,17 @@
 #include "audio/audioProcessor.hpp"
 #include "audio/detectionChannel.hpp"
 #include "game/practiceSession.hpp"
+#include "game/settings.hpp"
 #include "ui/audioSetup.hpp"
 #include "ui/staffSetup.hpp"
 #include "ui/staffView.hpp"
+#include "ui/widgets.hpp"
 
 #include <SFML/Graphics.hpp>
 
+#include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 // Owns the window and switches between the audio setup, the practice setup,
@@ -22,6 +26,8 @@ public:
    void run();
 
 private:
+   using Clock = std::chrono::steady_clock;
+
    enum class Stage : std::uint8_t
    {
       AUDIO_SETUP,
@@ -30,6 +36,8 @@ private:
    };
 
    void pollEvents();
+   // Calls a mouse handler of everything on screen.
+   void sendToWidgets(void (Interactive::*handler)(sf::Vector2f), sf::Vector2i pixel);
    void handleKeyPressed(const sf::Event::KeyPressed& event);
    void draw();
 
@@ -46,11 +54,21 @@ private:
    // Tells the audio thread to listen for the session's current notes.
    void publishTarget();
 
-   void setViewSize(sf::Vector2f size);
+   // Changes the stage, or just the theme, with a short cross-fade.
+   void switchStage(Stage stage);
+   void toggleTheme();
+   void beginTransition();
+   void drawStage(sf::RenderTarget& target);
+   void drawTransition();
+
    // The current screen, or nullptr while running.
    Interactive* currentScreen();
 
+   Settings m_settings;
    sf::RenderWindow m_window;
+   Button m_theme_button;
+   sf::RenderTexture m_previous_frame;
+   std::optional<Clock::time_point> m_transition_start;
    Stage m_stage{Stage::AUDIO_SETUP};
 
    PracticeSession m_session;

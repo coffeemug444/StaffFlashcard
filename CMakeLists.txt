@@ -56,6 +56,7 @@ add_library(flashcard_core STATIC
     src/audio/noteDetector.cpp
     src/game/practiceSelection.cpp
     src/game/practiceSession.cpp
+    src/game/settings.cpp
     src/music/chords.cpp
     src/music/fretboard.cpp
     src/music/note.cpp
@@ -74,8 +75,10 @@ add_executable(StaffFlashcard
     src/ui/audioSetup.cpp
     src/ui/buttonGroup.cpp
     src/ui/clickable.cpp
+    src/ui/shapes.cpp
     src/ui/staffSetup.cpp
-    src/ui/staffView.cpp)
+    src/ui/staffView.cpp
+    src/ui/theme.cpp)
 target_link_libraries(StaffFlashcard PRIVATE
     flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
 

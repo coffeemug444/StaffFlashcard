@@ -1,6 +1,7 @@
 #include "app.hpp"
 
 #include "platform/appPaths.hpp"
+#include "ui/canvas.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
@@ -18,7 +19,14 @@ constexpr std::string_view DEVICE_FILE = "saved_device.dat";
 constexpr std::string_view SELECTION_FILE = "saved_selection.dat";
 constexpr unsigned FRAMERATE_LIMIT = 144;
 
-using Clock = std::chrono::steady_clock;
+constexpr std::string_view SETTINGS_FILE = "settings.dat";
+constexpr sf::Vector2u MINIMUM_WINDOW_SIZE{480, 320};
+constexpr unsigned ANTI_ALIASING = 4;
+constexpr std::chrono::duration<float> TRANSITION_TIME{0.15f};
+
+constexpr sf::Vector2f THEME_BUTTON_SIZE{96.f, 34.f};
+constexpr sf::Vector2f THEME_BUTTON_POSITION{
+   ui::CANVAS_SIZE.x - ui::CANVAS_MARGIN - THEME_BUTTON_SIZE.x, 30.f};
 
 // Failing to save is not worth interrupting practice for.
 template <typename Write>
@@ -43,6 +51,12 @@ std::ifstream openSavedFile(std::string_view name)
    return std::ifstream{appFile(name)};
 }
 
+Settings loadSettings()
+{
+   std::ifstream file = openSavedFile(SETTINGS_FILE);
+   return readSettings(file);
+}
+
 PracticeSelection loadSelection()
 {
    std::ifstream file = openSavedFile(SELECTION_FILE);
@@ -57,7 +71,14 @@ void saveSelection(const PracticeSelection& selection)
 } // namespace
 
 App::App()
-   : m_window{sf::VideoMode({1, 1}), "Staff flashcard", sf::Style::Titlebar | sf::Style::Close}
+   : m_settings{loadSettings()}
+   , m_window{
+        sf::VideoMode{sf::Vector2u{ui::CANVAS_SIZE}},
+        "Staff flashcard",
+        sf::Style::Default,
+        sf::State::Windowed,
+        sf::ContextSettings{.antiAliasingLevel = ANTI_ALIASING}}
+   , m_theme_button{"Theme", [this] { toggleTheme(); }, THEME_BUTTON_SIZE}
    , m_session{std::random_device{}()}
    , m_audio_processor{m_channel}
    , m_audio_setup{[this](const std::string& device) { pickDevice(device); }}
@@ -69,14 +90,15 @@ App::App()
            .selection_changed = saveSelection,
         }}
 {
+   theme::set(m_settings.theme);
    m_window.setFramerateLimit(FRAMERATE_LIMIT);
+   m_window.setMinimumSize(MINIMUM_WINDOW_SIZE);
+   m_theme_button.setPosition(THEME_BUTTON_POSITION);
+
+   m_audio_setup.setDevices(AudioProcessor::getAvailableDevices());
    if (selectSavedDevice())
    {
-      showPracticeSetup();
-   }
-   else
-   {
-      showAudioSetup();
+      m_stage = Stage::PRACTICE_SETUP;
    }
 }
 
@@ -95,35 +117,46 @@ void App::run()
 
 void App::pollEvents()
 {
+   // Applied here so that mouse positions match the current window size.
+   m_window.setView(ui::canvasView(m_window.getSize()));
    while (const std::optional<sf::Event> event = m_window.pollEvent())
    {
-      Interactive* screen = currentScreen();
       if (event->is<sf::Event::Closed>())
       {
          m_window.close();
+      }
+      else if (const auto* resized = event->getIf<sf::Event::Resized>())
+      {
+         m_window.setView(ui::canvasView(resized->size));
       }
       else if (const auto* key = event->getIf<sf::Event::KeyPressed>())
       {
          handleKeyPressed(*key);
       }
-      else if (screen == nullptr)
-      {
-         continue;
-      }
       else if (const auto* moved = event->getIf<sf::Event::MouseMoved>())
       {
-         screen->mouseMoved(m_window.mapPixelToCoords(moved->position));
+         sendToWidgets(&Interactive::mouseMoved, moved->position);
       }
       else if (const auto* pressed = event->getIf<sf::Event::MouseButtonPressed>();
                pressed != nullptr and pressed->button == sf::Mouse::Button::Left)
       {
-         screen->mouseDown(m_window.mapPixelToCoords(pressed->position));
+         sendToWidgets(&Interactive::mouseDown, pressed->position);
       }
       else if (const auto* released = event->getIf<sf::Event::MouseButtonReleased>();
                released != nullptr and released->button == sf::Mouse::Button::Left)
       {
-         screen->mouseUp(m_window.mapPixelToCoords(released->position));
+         sendToWidgets(&Interactive::mouseUp, released->position);
       }
+   }
+}
+
+void App::sendToWidgets(void (Interactive::*handler)(sf::Vector2f), sf::Vector2i pixel)
+{
+   const sf::Vector2f pos = m_window.mapPixelToCoords(pixel);
+   (m_theme_button.*handler)(pos);
+   if (Interactive* screen = currentScreen())
+   {
+      (screen->*handler)(pos);
    }
 }
 
@@ -161,16 +194,71 @@ void App::handleKeyPressed(const sf::Event::KeyPressed& event)
 
 void App::draw()
 {
-   m_window.clear(theme::BACKGROUND);
+   drawStage(m_window);
+   drawTransition();
+   m_window.display();
+}
+
+void App::drawStage(sf::RenderTarget& target)
+{
+   target.clear(theme::current().background);
+   target.setView(ui::canvasView(target.getSize()));
    if (const Interactive* screen = currentScreen())
    {
-      m_window.draw(*screen);
+      target.draw(*screen);
    }
    else
    {
-      m_staff_view.draw(m_window, m_session, Clock::now());
+      m_staff_view.draw(target, m_session, Clock::now());
    }
-   m_window.display();
+   target.draw(m_theme_button);
+}
+
+void App::beginTransition()
+{
+   const sf::ContextSettings settings{.antiAliasingLevel = ANTI_ALIASING};
+   if (m_previous_frame.getSize() != m_window.getSize()
+       and not m_previous_frame.resize(m_window.getSize(), settings))
+   {
+      return; // switch without a fade
+   }
+   drawStage(m_previous_frame);
+   m_previous_frame.display();
+   m_transition_start = Clock::now();
+}
+
+void App::drawTransition()
+{
+   if (not m_transition_start.has_value())
+   {
+      return;
+   }
+   const float progress = (Clock::now() - *m_transition_start) / TRANSITION_TIME;
+   if (progress >= 1.f or m_previous_frame.getSize() != m_window.getSize())
+   {
+      m_transition_start.reset();
+      return;
+   }
+   sf::Sprite previous{m_previous_frame.getTexture()};
+   previous.setColor({255, 255, 255, static_cast<std::uint8_t>(255.f * (1.f - progress))});
+   m_window.setView(sf::View{sf::FloatRect{{0.f, 0.f}, sf::Vector2f{m_window.getSize()}}});
+   m_window.draw(previous);
+   m_window.setView(ui::canvasView(m_window.getSize()));
+}
+
+void App::switchStage(Stage stage)
+{
+   beginTransition();
+   m_stage = stage;
+}
+
+void App::toggleTheme()
+{
+   beginTransition();
+   m_settings.theme =
+      m_settings.theme == ThemeName::NIGHT ? ThemeName::PAPER : ThemeName::NIGHT;
+   theme::set(m_settings.theme);
+   saveFile(SETTINGS_FILE, [&](std::ostream& out) { writeSettings(out, m_settings); });
 }
 
 bool App::selectSavedDevice()
@@ -187,7 +275,6 @@ void App::pickDevice(const std::string& device)
    if (not m_audio_processor.setDevice(device))
    {
       m_audio_setup.showError("Could not open that input. Please choose another.");
-      setViewSize(m_audio_setup.size());
       return;
    }
    saveFile(DEVICE_FILE, [&](std::ostream& out) { out << device; });
@@ -198,15 +285,13 @@ void App::showAudioSetup()
 {
    m_audio_processor.stop();
    m_audio_setup.setDevices(AudioProcessor::getAvailableDevices());
-   setViewSize(m_audio_setup.size());
-   m_stage = Stage::AUDIO_SETUP;
+   switchStage(Stage::AUDIO_SETUP);
 }
 
 void App::showPracticeSetup()
 {
    m_audio_processor.stop();
-   setViewSize(StaffSetup::size());
-   m_stage = Stage::PRACTICE_SETUP;
+   switchStage(Stage::PRACTICE_SETUP);
 }
 
 void App::startExercise(Exercise exercise)
@@ -217,11 +302,9 @@ void App::startExercise(Exercise exercise)
    {
       showAudioSetup();
       m_audio_setup.showError("Could not record from that input. Please choose another.");
-      setViewSize(m_audio_setup.size());
       return;
    }
-   setViewSize(StaffView::sizeFor(m_session.exercise()));
-   m_stage = Stage::RUNNING;
+   switchStage(Stage::RUNNING);
 }
 
 void App::updateSession()
@@ -247,12 +330,6 @@ void App::cheat()
 void App::publishTarget()
 {
    m_channel.setTarget(m_session.target());
-}
-
-void App::setViewSize(sf::Vector2f size)
-{
-   m_window.setSize(sf::Vector2u{size});
-   m_window.setView(sf::View{sf::FloatRect{{0.f, 0.f}, size}});
 }
 
 Interactive* App::currentScreen()

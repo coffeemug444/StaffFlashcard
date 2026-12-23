@@ -12,7 +12,8 @@ add_executable(flashcard_tests
     noteDetectorTests.cpp
     practiceSelectionTests.cpp
     practiceSessionTests.cpp
-    recordingTests.cpp)
+    recordingTests.cpp
+    settingsTests.cpp)
 target_link_libraries(flashcard_tests PRIVATE flashcard_core doctest::doctest)
 
 target_compile_definitions(flashcard_tests PRIVATE
