@@ -21,9 +21,10 @@ enum class PracticeMode : std::uint8_t
    STRINGS = 2,
    CHORDS = 3,
    FREEPLAY = 4,
-   INTERVALS = 5
+   INTERVALS = 5,
+   PIECE = 6
 };
-inline constexpr std::size_t PRACTICE_MODE_COUNT = 6;
+inline constexpr std::size_t PRACTICE_MODE_COUNT = 7;
 
 struct ScaleSpec
 {
@@ -69,6 +70,9 @@ struct PracticeSelection
    std::array<bool, INTERVALS.size()> intervals{};
    std::array<bool, FRET_POSITION_NAMES.size()> interval_positions{};
 
+   // The file name of the piece to play; empty if none is chosen.
+   std::string piece;
+
    bool operator==(const PracticeSelection&) const = default;
 };
 
@@ -79,7 +83,8 @@ void removeUnavailableQualities(PracticeSelection& selection);
 
 // How many sets the active mode has selected; 0 means it cannot be started.
 int selectionCount(const PracticeSelection& selection);
-// Returns nullopt if the selection is incomplete.
+// Returns nullopt if the selection is incomplete, and for a piece, which has to
+// be read from its file instead.
 std::optional<Exercise> buildExercise(const PracticeSelection& selection);
 
 // Names the exercise, to keep its best score. Empty if it is incomplete.

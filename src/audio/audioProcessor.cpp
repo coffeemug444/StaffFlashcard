@@ -2,7 +2,9 @@
 
 #include "audio/pitch.hpp"
 
+#include <algorithm>
 #include <iterator>
+#include <span>
 #include <utility>
 
 namespace
@@ -29,6 +31,7 @@ bool AudioProcessor::onStart()
    m_buffer.clear();
    m_pending_samples = 0;
    m_detector.reset();
+   m_attack_detector.reset();
    return true;
 }
 
@@ -51,6 +54,12 @@ bool AudioProcessor::onProcessSamples(const std::int16_t* samples, std::size_t s
    {
       m_channel.setPitch(measurePitch(m_buffer));
       return true;
+   }
+   const std::span<const std::int16_t> latest =
+      std::span{m_buffer}.last(std::min(HOP_SAMPLES, m_buffer.size()));
+   if (m_attack_detector.update(latest))
+   {
+      m_channel.addAttack(target.generation);
    }
    std::vector<NoteOctave> detected = m_detector.analyse(m_buffer, target.notes);
    if (not detected.empty())

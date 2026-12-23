@@ -7,7 +7,10 @@
 #include "ui/tooltip.hpp"
 
 #include <algorithm>
+#include <format>
 #include <iterator>
+#include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 
@@ -87,6 +90,9 @@ constexpr std::array<ModeSpec, PRACTICE_MODE_COUNT> MODES = {{
    {"Intervals",
     "Two notes at once, from every root. Pick intervals and positions.",
     "Pick interval(s) and position(s)."},
+   {"Pieces",
+    "MusicXML files (.musicxml or .xml) for guitar, from the pieces folder next to the program.",
+    "Pick a piece to start."},
 }};
 
 constexpr float TAB_COUNT = static_cast<float>(MODES.size());
@@ -139,6 +145,16 @@ constexpr ButtonGroup::Layout INTERVAL_LAYOUT{
    .gap = ui::BUTTON_GAP,
    .columns = 6,
 };
+constexpr ButtonGroup::Layout PIECE_LAYOUT{
+   .center_x = CENTER_X,
+   .top = ROW_TOP,
+   .button_size = {268.f, 38.f},
+   .gap = ui::BUTTON_GAP,
+   .columns = 3,
+};
+// As many as fit above the options.
+constexpr std::size_t MAX_LISTED_PIECES = 12;
+constexpr std::size_t MAX_PIECE_LABEL_LENGTH = 28;
 constexpr ButtonGroup::Layout CHORD_POSITION_LAYOUT = [] {
    ButtonGroup::Layout layout = POSITION_LAYOUT;
    layout.top = CHORD_POSITION_TOP;
@@ -162,6 +178,33 @@ ui::Label makeSectionLabel(std::string_view text, float top)
    ui::Label label{text, 16.f, &theme::Theme::text_secondary, true};
    label.placeLeft(CONTENT_LEFT, top);
    return label;
+}
+
+// The file name without its extension, shortened to fit on a button.
+std::string pieceLabel(const std::string& file)
+{
+   std::string label = file.substr(0, file.rfind('.'));
+   if (label.size() > MAX_PIECE_LABEL_LENGTH)
+   {
+      std::size_t length = MAX_PIECE_LABEL_LENGTH - 3;
+      // Do not cut a UTF-8 character in half.
+      while (length > 0 and (static_cast<unsigned char>(label.at(length)) & 0xC0) == 0x80)
+      {
+         --length;
+      }
+      label = label.substr(0, length) + "...";
+   }
+   return label;
+}
+
+std::vector<std::string> pieceLabels(const std::vector<std::string>& files)
+{
+   std::vector<std::string> labels;
+   for (const std::string& file : files | std::views::take(MAX_LISTED_PIECES))
+   {
+      labels.push_back(pieceLabel(file));
+   }
+   return labels;
 }
 
 const ModeSpec& specFor(PracticeMode mode)
@@ -192,6 +235,7 @@ std::string statusText(const PracticeSelection& selection)
                                          : "All strings and all roots included.";
    case PracticeMode::FREEPLAY: return "Play any note to display it in this key.";
    case PracticeMode::INTERVALS: return "All roots included, on neighbouring strings.";
+   case PracticeMode::PIECE: return "Played from start to end, one note at a time.";
    }
    std::unreachable();
 }
@@ -222,6 +266,7 @@ StaffSetup::StaffSetup(
         ButtonGroup::Choice::MULTIPLE}
    , m_interval_positions{
         labelsOf(FRET_POSITION_NAMES), CHORD_POSITION_LAYOUT, ButtonGroup::Choice::MULTIPLE}
+   , m_pieces{{}, PIECE_LAYOUT, ButtonGroup::Choice::SINGLE}
    , m_sharps{"Sharps"}
    , m_flats{"Flats"}
    , m_top_three_strings{"Top 3 strings only"}
@@ -251,11 +296,12 @@ StaffSetup::StaffSetup(
    , m_chord_quality_label{makeSectionLabel("Chord quality", CHORD_QUALITY_LABEL_TOP)}
    , m_chord_position_label{makeSectionLabel("Positions", CHORD_POSITION_LABEL_TOP)}
    , m_interval_label{makeSectionLabel("Intervals", CHORD_QUALITY_LABEL_TOP)}
+   , m_piece_label{makeSectionLabel("Piece", LABEL_TOP)}
    , m_accidentals_label{makeSectionLabel("Include accidentals", CHECKBOX_TOP)}
    , m_hint{"", 15.f, &theme::Theme::text_muted}
    , m_status{"", 16.f, &theme::Theme::text_secondary}
    , m_keys{
-        "Keys:  1-6 or arrows  exercise     Enter  start     T  tuner     P  progress     "
+        "Keys:  1-7 or arrows  exercise     Enter  start     T  tuner     P  progress     "
         "L  light or dark     F11  fullscreen",
         12.f,
         &theme::Theme::text_muted}
@@ -315,13 +361,49 @@ StaffSetup::StaffSetup(
       .widgets = {&m_intervals, &m_interval_positions, &m_smart, &m_hint_option, &m_sprint},
       .labels = {&m_interval_label, &m_chord_position_label},
    };
+   page(PracticeMode::PIECE) = {
+      .widgets = {&m_pieces, &m_hint_option},
+      .labels = {&m_piece_label},
+   };
 
    removeUnavailableQualities(m_selection);
    updateWidgets();
 }
 
+void StaffSetup::setPieces(std::vector<std::string> files)
+{
+   m_piece_files = std::move(files);
+   m_pieces = ButtonGroup{
+      pieceLabels(m_piece_files), PIECE_LAYOUT, ButtonGroup::Choice::SINGLE};
+   m_piece_error.clear();
+   if (not std::ranges::contains(
+          m_piece_files | std::views::take(MAX_LISTED_PIECES), m_selection.piece))
+   {
+      m_selection.piece.clear();
+   }
+   updateWidgets();
+}
+
 void StaffSetup::activate()
 {
+   if (m_selection.mode == PracticeMode::PIECE)
+   {
+      if (m_selection.piece.empty())
+      {
+         return;
+      }
+      std::expected<Piece, std::string> piece = m_callbacks.load_piece(m_selection.piece);
+      if (piece.has_value())
+      {
+         m_callbacks.start(*std::move(piece), describeExercise(m_selection));
+      }
+      else
+      {
+         m_piece_error = piece.error();
+         updateWidgets();
+      }
+      return;
+   }
    if (std::optional<Exercise> exercise = buildExercise(m_selection))
    {
       m_callbacks.start(*std::move(exercise), describeExercise(m_selection));
@@ -362,6 +444,9 @@ PracticeSelection StaffSetup::readWidgets() const
       .top_three_strings = m_top_three_strings.checked(),
       .intervals = m_intervals.flags<INTERVALS.size()>(),
       .interval_positions = m_interval_positions.flags<FRET_POSITION_NAMES.size()>(),
+      .piece = m_pieces.selected()
+                  .transform([&](std::size_t i) { return m_piece_files.at(i); })
+                  .value_or(""),
    };
 }
 
@@ -379,6 +464,11 @@ void StaffSetup::updateWidgets()
    m_top_three_strings.setChecked(m_selection.top_three_strings);
    m_intervals.setFlags(m_selection.intervals);
    m_interval_positions.setFlags(m_selection.interval_positions);
+   const auto piece = std::ranges::find(m_piece_files, m_selection.piece);
+   m_pieces.select(
+      piece == m_piece_files.end()
+         ? std::nullopt
+         : std::optional{static_cast<std::size_t>(piece - m_piece_files.begin())});
    for (std::size_t i = 0; i < m_selection.chord_qualities.size(); ++i)
    {
       m_chord_qualities.setEnabled(i, isQualityAvailable(m_selection, i));
@@ -387,8 +477,30 @@ void StaffSetup::updateWidgets()
    m_start_button.setEnabled(selectionCount(m_selection) > 0);
    m_hint.setString(specFor(m_selection.mode).hint);
    m_hint.placeLeft(CONTENT_LEFT, HINT_TOP);
-   m_status.setString(statusText(m_selection));
+   m_status.setString(pieceStatus().value_or(statusText(m_selection)));
    m_status.placeLeftMiddle(STATUS_X, FOOTER_TOP + (ui::BUTTON_HEIGHT / 2.f));
+}
+
+std::optional<std::string> StaffSetup::pieceStatus() const
+{
+   if (m_selection.mode != PracticeMode::PIECE)
+   {
+      return std::nullopt;
+   }
+   if (not m_piece_error.empty())
+   {
+      return m_piece_error;
+   }
+   if (m_piece_files.empty())
+   {
+      return "There are no pieces in the folder yet.";
+   }
+   if (m_selection.piece.empty() and m_piece_files.size() > MAX_LISTED_PIECES)
+   {
+      return std::format(
+         "Showing the first {} of {} pieces.", MAX_LISTED_PIECES, m_piece_files.size());
+   }
+   return std::nullopt;
 }
 
 const StaffSetup::Page& StaffSetup::currentPage() const
@@ -430,6 +542,7 @@ void StaffSetup::mouseUp(sf::Vector2f pos)
    if (selection != m_selection)
    {
       m_selection = selection;
+      m_piece_error.clear();
       updateWidgets();
       m_callbacks.selection_changed(m_selection);
    }

@@ -23,6 +23,9 @@ public:
    // Main thread.
    void setTarget(std::vector<NoteOctave> notes);
    std::vector<std::vector<NoteOctave>> takeDetections();
+   // Whether a note was struck since the target was set or this was last
+   // called.
+   bool takeAttack();
    void setTuning(bool tuning);
    // The latest measurement while tuning.
    PitchReading pitch() const;
@@ -30,11 +33,13 @@ public:
    // Audio thread.
    Target target() const;
    void addDetection(std::uint64_t generation, std::vector<NoteOctave> notes);
+   void addAttack(std::uint64_t generation);
    void setPitch(const PitchReading& reading);
 
 private:
    mutable std::mutex m_mutex;
    Target m_target;
    std::vector<std::vector<NoteOctave>> m_detections;
+   bool m_attack{false};
    PitchReading m_pitch;
 };

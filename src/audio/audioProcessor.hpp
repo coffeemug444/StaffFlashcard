@@ -1,5 +1,6 @@
 #pragma once
 
+#include "audio/attackDetector.hpp"
 #include "audio/detectionChannel.hpp"
 #include "audio/noteDetector.hpp"
 
@@ -24,6 +25,7 @@ private:
 
    DetectionChannel& m_channel;
    NoteDetector m_detector;
+   AttackDetector m_attack_detector;
    std::vector<std::int16_t> m_buffer;
    std::size_t m_pending_samples{0};
 };

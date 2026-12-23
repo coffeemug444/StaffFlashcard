@@ -8,6 +8,22 @@ void DetectionChannel::setTarget(std::vector<NoteOctave> notes)
    m_target.notes = std::move(notes);
    ++m_target.generation;
    m_detections.clear();
+   m_attack = false;
+}
+
+bool DetectionChannel::takeAttack()
+{
+   const std::scoped_lock lock{m_mutex};
+   return std::exchange(m_attack, false);
+}
+
+void DetectionChannel::addAttack(std::uint64_t generation)
+{
+   const std::scoped_lock lock{m_mutex};
+   if (generation == m_target.generation)
+   {
+      m_attack = true;
+   }
 }
 
 std::vector<std::vector<NoteOctave>> DetectionChannel::takeDetections()

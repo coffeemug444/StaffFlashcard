@@ -118,6 +118,10 @@ std::string_view hintFor(const Exercise& exercise)
    {
       return "Play any note to see it on the staff";
    }
+   if (std::holds_alternative<Piece>(exercise))
+   {
+      return "Play each note as it reaches the middle, at your own pace";
+   }
    if (const auto* chords = std::get_if<ChordPractice>(&exercise))
    {
       return chords->unit == "chord" ? "Play the chord shown on the staff"
@@ -132,6 +136,10 @@ const KeySignature* keySignatureOf(const Exercise& exercise)
    if (const auto* freeplay = std::get_if<Freeplay>(&exercise))
    {
       return &freeplay->key_signature;
+   }
+   if (const auto* piece = std::get_if<Piece>(&exercise))
+   {
+      return &piece->key_signature;
    }
    if (const auto* notes = std::get_if<NotePractice>(&exercise);
        notes != nullptr and notes->key_signature.has_value())
@@ -327,7 +335,7 @@ void StaffView::draw(
 
    // In a queue the current note slides into place and brightens.
    Style current = style;
-   if (session.queue().size() > 1)
+   if (session.readsAhead())
    {
       current.transform = sf::Transform{}.translate({queueSlide(style.arrival), 0.f});
       current.opacity = std::lerp(UPCOMING_OPACITY, 1.f, style.arrival);
@@ -378,8 +386,9 @@ void StaffView::drawUpcoming(
    });
    for (std::size_t i = 1; i < queue.size(); ++i)
    {
-      // The last one has just joined the queue.
-      const float opacity = UPCOMING_OPACITY * (i + 1 == queue.size() ? arrival : 1.f);
+      // The last one may have just joined the queue.
+      const bool joined = i + 1 == queue.size() and session.queueGrew();
+      const float opacity = UPCOMING_OPACITY * (joined ? arrival : 1.f);
       const float x = (static_cast<float>(i) * QUEUE_STEP) + queueSlide(arrival);
       const sf::RenderStates states{sf::Transform{}.translate({x, 0.f})};
       drawLedgerLines(target, queue[i].notes, ui::faded(theme.ledger, opacity), states);

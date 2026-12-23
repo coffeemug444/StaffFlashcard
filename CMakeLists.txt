@@ -52,6 +52,7 @@ endif()
 # Everything that needs neither a window nor an audio device. Keep SFML out of
 # this library so that it stays testable.
 add_library(flashcard_core STATIC
+    src/audio/attackDetector.cpp
     src/audio/detectionChannel.cpp
     src/audio/noteDetector.cpp
     src/audio/pitch.cpp
@@ -64,6 +65,7 @@ add_library(flashcard_core STATIC
     src/music/chords.cpp
     src/music/fretboard.cpp
     src/music/intervals.cpp
+    src/music/musicXml.cpp
     src/music/note.cpp
     src/music/scales.cpp)
 target_include_directories(flashcard_core PUBLIC ${CMAKE_SOURCE_DIR}/src)

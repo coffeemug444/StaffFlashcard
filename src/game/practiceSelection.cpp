@@ -262,6 +262,8 @@ int selectionCount(const PracticeSelection& selection)
    case PracticeMode::INTERVALS:
       return countSelected(selection.intervals)
          * countSelected(selection.interval_positions);
+   case PracticeMode::PIECE:
+      return selection.piece.empty() ? 0 : 1;
    }
    std::unreachable();
 }
@@ -290,6 +292,7 @@ std::optional<Exercise> buildExercise(const PracticeSelection& selection)
       }
       return practice;
    }
+   case PracticeMode::PIECE: return std::nullopt;
    }
    std::unreachable();
 }
@@ -325,6 +328,8 @@ std::string describeExercise(const PracticeSelection& selection)
          + joinSelected(
             selection.intervals, [](std::size_t i) { return INTERVALS.at(i).short_label; })
          + " in " + joinSelected(selection.interval_positions, position_name);
+   case PracticeMode::PIECE:
+      return "Piece " + selection.piece;
    }
    std::unreachable();
 }
@@ -358,6 +363,11 @@ PracticeSelection readSelection(std::istream& in)
       else if (key == "sharps") { line >> selection.sharps; }
       else if (key == "flats") { line >> selection.flats; }
       else if (key == "top_three") { line >> selection.top_three_strings; }
+      else if (key == "piece")
+      {
+         // The rest of the line: file names may contain spaces.
+         std::getline(line >> std::ws, selection.piece);
+      }
    }
    removeUnavailableQualities(selection);
    return selection;
@@ -377,4 +387,8 @@ void writeSelection(std::ostream& out, const PracticeSelection& selection)
    out << "top_three " << selection.top_three_strings << '\n';
    writeFlags(out, "intervals", selection.intervals);
    writeFlags(out, "interval_positions", selection.interval_positions);
+   if (not selection.piece.empty() and not selection.piece.contains('\n'))
+   {
+      out << "piece " << selection.piece << '\n';
+   }
 }

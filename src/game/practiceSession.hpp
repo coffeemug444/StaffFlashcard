@@ -31,7 +31,7 @@ public:
       INCORRECT
    };
 
-   // Only sprints have a countdown and an end.
+   // Only sprints have a countdown. Sprints and pieces have an end.
    enum class Phase
    {
       COUNTDOWN,
@@ -62,6 +62,9 @@ public:
    // Counts as playing the shown notes correctly, but the answer is not
    // recorded.
    bool cheat(TimePoint now);
+   // A note was struck. A target that repeats the previous one is waiting for
+   // this, because the previous note may still be ringing.
+   void handleAttack();
 
    Phase phase(TimePoint now) const;
    bool isSprint() const { return m_sprint_start.has_value(); }
@@ -81,6 +84,11 @@ public:
 
    // The current target, followed by the next ones if reading ahead is on.
    const std::deque<Target>& queue() const { return m_queue; }
+   // Whether the next targets are shown too. The queue may still hold only
+   // one, at the end of a piece.
+   bool readsAhead() const;
+   // Whether the last target of the queue joined it with the current target.
+   bool queueGrew() const { return m_queue_grew; }
 
    // Where the shown notes can be played within the exercise.
    const std::vector<FretPlace>& places() const { return current().places; }
@@ -106,6 +114,12 @@ private:
    void chooseTarget(TimePoint now);
    Target chooseNote(const NotePractice& practice);
    Target chooseChord(const ChordPractice& practice);
+   static Target pieceTarget(const Piece& piece, std::size_t step);
+   // Whether a wrong detection is shown, and can count as a mistake: only if
+   // one note is asked for, as chords pass through partial matches.
+   bool judgesWrongNotes() const;
+   // The key signature the notes are written in, if any.
+   const KeySignature* keySignature() const;
    const Target& current() const { return m_queue.front(); }
    Target& current() { return m_queue.front(); }
    bool isGoodNextNote(NoteOctave note, const NoteSet& set) const;
@@ -113,8 +127,9 @@ private:
       const Freeplay& freeplay,
       std::span<const NoteOctave> detected,
       TimePoint now);
-   // Whether this is the previous note, which often rings on after the next one
-   // is shown. It counts as new again after a pause or another note.
+   // Whether this is the previous target, which often rings on after the next
+   // one is shown. It counts as new again after a pause, another note or an
+   // attack.
    bool isPreviousNoteRinging(std::span<const NoteOctave> detected, TimePoint now);
    void setFeedback(Feedback feedback, TimePoint now);
    void setIncorrectFeedback(std::span<const NoteOctave> detected, TimePoint now);
@@ -130,6 +145,9 @@ private:
 
    Exercise m_exercise;
    std::deque<Target> m_queue{Target{}}; // never empty; the front is current
+   bool m_queue_grew{false};
+   std::size_t m_next_step{0}; // of a piece: the first one not yet in the queue
+   bool m_piece_finished{false};
    bool m_cheated{false};
    // A wrong note counts as a mistake once it was clearly played.
    bool m_mistake{false};

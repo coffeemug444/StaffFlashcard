@@ -9,7 +9,9 @@
 #include <SFML/Graphics.hpp>
 
 #include <array>
+#include <expected>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,9 @@ public:
    {
       // Receives the exercise and its name from describeExercise().
       std::function<void(Exercise, std::string)> start;
+      // Reads the piece in a file of the list, or returns why it cannot be
+      // played.
+      std::function<std::expected<Piece, std::string>(const std::string&)> load_piece;
       std::function<void()> back;
       std::function<void()> open_tuner;
       std::function<void()> open_progress;
@@ -38,6 +43,10 @@ public:
    StaffSetup(StaffSetup&&) = delete;
    StaffSetup& operator=(StaffSetup&&) = delete;
    ~StaffSetup() override = default;
+
+   // Sets the files to choose a piece from. This replaces the buttons of the
+   // list, so it must not be called from a callback of this screen.
+   void setPieces(std::vector<std::string> files);
 
    // Starts with the current selection if it is complete.
    void activate();
@@ -63,6 +72,9 @@ private:
    // Explains the option under the mouse, if there is one.
    void drawOptionTooltip(sf::RenderTarget& target) const;
    void updateWidgets();
+   // What to say instead of the usual status while choosing a piece, if
+   // anything.
+   std::optional<std::string> pieceStatus() const;
    const Page& currentPage() const;
    // Calls a member function on every visible widget.
    void forEachWidget(void (Interactive::*handler)(sf::Vector2f), sf::Vector2f pos);
@@ -80,6 +92,9 @@ private:
    ButtonGroup m_chord_positions;
    ButtonGroup m_intervals;
    ButtonGroup m_interval_positions;
+   std::vector<std::string> m_piece_files; // all of them; the first ones are listed
+   ButtonGroup m_pieces;
+   std::string m_piece_error; // why the chosen piece could not be started
    Checkbox m_sharps;
    Checkbox m_flats;
    Checkbox m_top_three_strings;
@@ -101,6 +116,7 @@ private:
    ui::Label m_chord_quality_label;
    ui::Label m_chord_position_label;
    ui::Label m_interval_label;
+   ui::Label m_piece_label;
    ui::Label m_accidentals_label;
    ui::Label m_hint;
    ui::Label m_status;

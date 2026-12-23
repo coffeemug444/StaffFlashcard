@@ -2,13 +2,17 @@
 
 #include "platform/appPaths.hpp"
 #include "game/progress.hpp"
+#include "music/musicXml.hpp"
 #include "ui/canvas.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cctype>
+#include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <filesystem>
 #include <system_error>
 #include <ctime>
@@ -27,6 +31,9 @@ constexpr unsigned FRAMERATE_LIMIT = 144;
 
 constexpr std::string_view SETTINGS_FILE = "settings.dat";
 constexpr std::string_view HISTORY_FILE = "practice_history.dat";
+constexpr std::string_view PIECE_DIRECTORY = "pieces";
+constexpr std::array<std::string_view, 2> PIECE_EXTENSIONS = {".musicxml", ".xml"};
+constexpr std::uintmax_t MAX_PIECE_BYTES = 32u * 1024u * 1024u;
 constexpr int MIN_ANSWERS_FOR_SUMMARY = 5;
 constexpr sf::Vector2u MINIMUM_WINDOW_SIZE{480, 320};
 constexpr unsigned ANTI_ALIASING = 4;
@@ -142,6 +149,58 @@ PracticeSelection loadSelection()
    return readSelection(file);
 }
 
+// The MusicXML files in the pieces folder, which is created if it is missing.
+std::vector<std::string> listPieces()
+{
+   const std::filesystem::path directory = appFile(PIECE_DIRECTORY);
+   std::error_code error;
+   std::filesystem::create_directories(directory, error);
+
+   std::vector<std::string> files;
+   for (std::filesystem::directory_iterator it{directory, error};
+        not error and it != std::filesystem::directory_iterator{};
+        it.increment(error))
+   {
+      std::string extension = it->path().extension().string();
+      std::ranges::transform(extension, extension.begin(), [](unsigned char c) {
+         return static_cast<char>(std::tolower(c));
+      });
+      if (it->is_regular_file(error)
+          and std::ranges::contains(PIECE_EXTENSIONS, extension))
+      {
+         files.push_back(it->path().filename().string());
+      }
+   }
+   std::ranges::sort(files);
+   return files;
+}
+
+std::expected<Piece, std::string> loadPiece(const std::string& file_name)
+{
+   const std::filesystem::path path = appFile(PIECE_DIRECTORY) / file_name;
+   std::error_code error;
+   const std::uintmax_t size = std::filesystem::file_size(path, error);
+   std::ifstream file{path, std::ios::binary};
+   if (error or not file)
+   {
+      return std::unexpected{"Could not open " + file_name + "."};
+   }
+   if (size > MAX_PIECE_BYTES)
+   {
+      return std::unexpected{file_name + " is too large to be one piece."};
+   }
+   std::string text(static_cast<std::size_t>(size), '\0');
+   file.read(text.data(), static_cast<std::streamsize>(text.size()));
+   text.resize(static_cast<std::size_t>(file.gcount()));
+
+   std::expected<Piece, std::string> piece = readMusicXml(text);
+   if (piece.has_value() and piece->title.empty())
+   {
+      piece->title = path.stem().string();
+   }
+   return piece;
+}
+
 void saveSelection(const PracticeSelection& selection)
 {
    saveFile(SELECTION_FILE, [&](std::ostream& out) { writeSelection(out, selection); });
@@ -171,6 +230,7 @@ App::App()
            .start = [this](Exercise exercise, std::string name) {
               startExercise(std::move(exercise), std::move(name));
            },
+           .load_piece = loadPiece,
            .back = [this] { showAudioSetup(); },
            .open_tuner = [this] { showTuner(); },
            .open_progress = [this] { showProgress(); },
@@ -191,6 +251,7 @@ App::App()
    setUpWindow();
    m_theme_button.setPosition(THEME_BUTTON_POSITION);
 
+   m_staff_setup.setPieces(listPieces());
    m_audio_setup.setDevices(AudioProcessor::getAvailableDevices());
    if (selectSavedDevice())
    {
@@ -378,9 +439,10 @@ bool App::handleSetupKey(sf::Keyboard::Key key)
 {
    using Key = sf::Keyboard::Key;
    constexpr std::array NUMBER_KEYS = {
-      Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6};
+      Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7};
    constexpr std::array NUMPAD_KEYS = {
-      Key::Numpad1, Key::Numpad2, Key::Numpad3, Key::Numpad4, Key::Numpad5, Key::Numpad6};
+      Key::Numpad1, Key::Numpad2, Key::Numpad3, Key::Numpad4, Key::Numpad5, Key::Numpad6,
+      Key::Numpad7};
    for (const auto& keys : {NUMBER_KEYS, NUMPAD_KEYS})
    {
       if (const auto it = std::ranges::find(keys, key); it != keys.end())
@@ -512,6 +574,7 @@ void App::showAudioSetup()
 void App::showPracticeSetup()
 {
    m_audio_processor.stop();
+   m_staff_setup.setPieces(listPieces());
    switchStage(Stage::PRACTICE_SETUP);
 }
 
@@ -564,8 +627,8 @@ bool App::listen()
 
 void App::finishExercise()
 {
-   const bool sprint_finished =
-      m_session.phase(Clock::now()) == PracticeSession::Phase::FINISHED;
+   const bool finished = m_session.phase(Clock::now()) == PracticeSession::Phase::FINISHED;
+   const bool sprint_finished = finished and m_session.isSprint();
    const int score = static_cast<int>(m_session.answers().size());
    std::string title = "Session summary";
    std::string remark;
@@ -581,7 +644,11 @@ void App::finishExercise()
          remark = "Your best is " + std::to_string(*best) + ".";
       }
    }
-   const bool worth_keeping = sprint_finished or score >= MIN_ANSWERS_FOR_SUMMARY;
+   else if (finished)
+   {
+      title = "Piece finished";
+   }
+   const bool worth_keeping = finished or score >= MIN_ANSWERS_FOR_SUMMARY;
    const SessionSummary summary = summarise(m_session.answers());
    if (worth_keeping and score > 0)
    {
@@ -616,6 +683,10 @@ void App::updateSession()
    {
       finishExercise();
       return;
+   }
+   if (m_channel.takeAttack())
+   {
+      m_session.handleAttack();
    }
    for (const std::vector<NoteOctave>& detected : m_channel.takeDetections())
    {

@@ -20,6 +20,7 @@ Use the Practice Setup window to choose what to practise:
 - **Chords**: pick one or more chord qualities and one or more fret positions. All roots and all strings are included automatically. Includes major, minor, diminished, augmented, and seventh chords on any combination of strings; voicings must be played at the exact written pitches and octaves. The **Top 3 strings only** checkbox restricts voicings to the highest three strings and disables seventh-chord qualities.
 - **Freeplay**: pick a key, then play anything to see it on the staff. Notes outside the key show accidentals.
 - **Intervals**: pick one or more intervals, from the minor 2nd to the octave, and one or more fret positions. Two notes are shown, to be played together on neighbouring strings (at most one string between them). All roots are included.
+- **Pieces**: pick a piece to play through from its first note to its last. Put MusicXML files (`.musicxml` or `.xml`, uncompressed, written for guitar in standard tuning) in the `pieces` folder next to the program; the first twelve are listed. The staff shows the note to play and the next three. Notes that start together are shown and played together. There is no rhythm: play at your own pace. To play a note again while it still rings, strike it again or pause briefly. Rests, grace notes and repeats are left out, the first staff of the first part is used, and only the fretboard hint applies. Finishing the piece shows the summary; these answers do not count towards Progress.
 
 Below the choices are some options; hover over one to see what it does:
 - **Smart practice**: notes and chords that you answer slowly, or often get wrong first, come up more often.
@@ -40,7 +41,7 @@ Press **Start Practice** (or Enter) to begin, then play the notes or chords as t
 | Enter | Start from the practice setup, continue from the audio setup, play again from the summary. While practising, counts as playing the target correctly once (it takes three to move on); the answer is then not recorded. |
 | Backspace | Back to the previous screen; while practising, finishes the exercise. |
 | Escape | Closes the window. |
-| 1-6, Left, Right | Choose the exercise type on the practice setup. |
+| 1-7, Left, Right | Choose the exercise type on the practice setup. |
 | T, P | Open the tuner or the progress screen from the practice setup. |
 | L | Switch between the light and the dark look. |
 | F11 | Fullscreen on and off. |

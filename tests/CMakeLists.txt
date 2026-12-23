@@ -7,8 +7,11 @@ FetchContent_Declare(doctest
 FetchContent_MakeAvailable(doctest)
 
 add_executable(flashcard_tests
+    attackDetectorTests.cpp
     main.cpp
     musicTests.cpp
+    musicXmlTests.cpp
+    pieceSessionTests.cpp
     noteDetectorTests.cpp
     pitchTests.cpp
     practiceHistoryTests.cpp

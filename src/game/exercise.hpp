@@ -2,6 +2,7 @@
 
 #include "music/chords.hpp"
 #include "music/note.hpp"
+#include "music/piece.hpp"
 #include "music/scales.hpp"
 
 #include <optional>
@@ -41,9 +42,11 @@ struct Freeplay
    KeySignature key_signature;
 };
 
-using Exercise = std::variant<NotePractice, ChordPractice, Freeplay>;
+// A piece is played from its first step to its last.
+using Exercise = std::variant<NotePractice, ChordPractice, Freeplay, Piece>;
 
-// How to practise, whatever the exercise is. Freeplay ignores these.
+// How to practise, whatever the exercise is. Freeplay ignores these, and a
+// piece all but the fretboard hint: it always shows the next notes.
 struct PracticeOptions
 {
    // Ask for slowly answered notes and chords more often.

@@ -83,9 +83,12 @@ void PracticeSession::start(Exercise exercise, TimePoint now, PracticeOptions op
    m_queue.clear();
    m_recent_notes.clear();
    m_recent_chords.clear();
+   m_next_step = 0;
+   m_piece_finished = false;
 
    m_sprint_start.reset();
-   if (options.sprint and not std::holds_alternative<Freeplay>(m_exercise))
+   if (options.sprint and not std::holds_alternative<Freeplay>(m_exercise)
+       and not std::holds_alternative<Piece>(m_exercise))
    {
       m_sprint_start = now + SPRINT_COUNTDOWN;
    }
@@ -104,8 +107,10 @@ bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, Time
       return false;
    }
 
-   const bool correct = pitchSet(detected) == pitchSet(target());
-   const bool wrong = not correct and not isPreviousNoteRinging(detected, now);
+   // A target that repeats the previous one is not answered by its ringing.
+   const bool ringing = isPreviousNoteRinging(detected, now);
+   const bool correct = not ringing and pitchSet(detected) == pitchSet(target());
+   const bool wrong = not correct and not ringing;
    if (correct)
    {
       setFeedback(Feedback::CORRECT, now);
@@ -135,8 +140,18 @@ bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, Time
       return false;
    }
    recordAnswer(now);
+   if (std::holds_alternative<Piece>(m_exercise) and m_queue.size() == 1)
+   {
+      m_piece_finished = true;
+      return false;
+   }
    chooseTarget(now);
    return true;
+}
+
+void PracticeSession::handleAttack()
+{
+   m_ringing_pitches.clear();
 }
 
 bool PracticeSession::cheat(TimePoint now)
@@ -146,11 +161,16 @@ bool PracticeSession::cheat(TimePoint now)
       return false;
    }
    m_cheated = true;
+   m_ringing_pitches.clear();
    return handleDetection(target(), now);
 }
 
 PracticeSession::Phase PracticeSession::phase(TimePoint now) const
 {
+   if (m_piece_finished)
+   {
+      return Phase::FINISHED;
+   }
    if (not m_sprint_start.has_value())
    {
       return Phase::PLAYING;
@@ -214,7 +234,12 @@ void PracticeSession::recordAnswer(TimePoint now)
    }
    const float seconds = std::chrono::duration<float>{now - m_target_time}.count();
    const Target& target = current();
-   m_history.recordAnswer(target.item, seconds, m_mistake);
+   // How long a note of a piece takes says more about its rhythm than about
+   // how well the player knows the note.
+   if (not std::holds_alternative<Piece>(m_exercise))
+   {
+      m_history.recordAnswer(target.item, seconds, m_mistake);
+   }
    m_answers.push_back({
       .item = target.item,
       .seconds = seconds,
@@ -225,8 +250,7 @@ void PracticeSession::recordAnswer(TimePoint now)
 
 void PracticeSession::noteWrongDetection(std::span<const NoteOctave> detected)
 {
-   // Chords pass through partial matches while they are being fretted.
-   if (not std::holds_alternative<NotePractice>(m_exercise))
+   if (not judgesWrongNotes())
    {
       return;
    }
@@ -243,7 +267,7 @@ void PracticeSession::chooseTarget(TimePoint now)
 {
    ++m_target_number;
    m_ringing_pitches.clear();
-   if (std::holds_alternative<NotePractice>(m_exercise) and not m_queue.empty())
+   if (not std::holds_alternative<ChordPractice>(m_exercise) and not m_queue.empty())
    {
       m_ringing_pitches = pitchSet(target());
    }
@@ -254,7 +278,17 @@ void PracticeSession::chooseTarget(TimePoint now)
    {
       m_queue.pop_front();
    }
-   if (const auto* notes = std::get_if<NotePractice>(&m_exercise))
+   const std::size_t kept = m_queue.size();
+   if (const auto* piece = std::get_if<Piece>(&m_exercise))
+   {
+      bs_assert(not piece->steps.empty(), "The piece has no notes");
+      while (m_queue.size() < READ_AHEAD_LENGTH and m_next_step < piece->steps.size())
+      {
+         m_queue.push_back(pieceTarget(*piece, m_next_step));
+         ++m_next_step;
+      }
+   }
+   else if (const auto* notes = std::get_if<NotePractice>(&m_exercise))
    {
       const std::size_t length = m_options.read_ahead ? READ_AHEAD_LENGTH : 1;
       while (m_queue.size() < length)
@@ -275,6 +309,7 @@ void PracticeSession::chooseTarget(TimePoint now)
           .places = {},
           .item = {}});
    }
+   m_queue_grew = m_queue.size() > kept;
 
    m_cheated = false;
    m_mistake = false;
@@ -350,6 +385,50 @@ PracticeSession::Target PracticeSession::chooseChord(const ChordPractice& practi
       std::ranges::transform(chord, std::back_inserter(target.notes), withOwnAccidental);
       return target;
    }
+}
+
+PracticeSession::Target PracticeSession::pieceTarget(const Piece& piece, std::size_t step)
+{
+   const std::vector<NoteOctave>& notes = piece.steps.at(step);
+   Target target{
+      .title = piece.title,
+      .detail = std::to_string(step + 1) + " of " + std::to_string(piece.steps.size()),
+      .notes = {},
+      .places = {},
+      .item = {},
+   };
+   for (const NoteOctave& note : notes)
+   {
+      target.notes.push_back(spellInKey(note, piece.key_signature));
+      target.item += (target.item.empty() ? "" : " + ") + pitchName(note);
+   }
+   if (notes.size() == 1)
+   {
+      target.places = placesOfNote(notes.front());
+   }
+   return target;
+}
+
+bool PracticeSession::readsAhead() const
+{
+   return std::holds_alternative<Piece>(m_exercise)
+      or (std::holds_alternative<NotePractice>(m_exercise) and m_options.read_ahead);
+}
+
+bool PracticeSession::judgesWrongNotes() const
+{
+   return std::holds_alternative<NotePractice>(m_exercise)
+      or (std::holds_alternative<Piece>(m_exercise) and notes().size() == 1);
+}
+
+const KeySignature* PracticeSession::keySignature() const
+{
+   if (const auto* practice = std::get_if<NotePractice>(&m_exercise))
+   {
+      return practice->key_signature.has_value() ? &*practice->key_signature : nullptr;
+   }
+   const auto* piece = std::get_if<Piece>(&m_exercise);
+   return piece != nullptr ? &piece->key_signature : nullptr;
 }
 
 bool PracticeSession::isGoodNextNote(NoteOctave note, const NoteSet& set) const
@@ -436,14 +515,13 @@ void PracticeSession::setIncorrectFeedback(std::span<const NoteOctave> detected,
       }
    }
    // With chords, only the matching notes glow; wrong notes are not shown.
-   if (const auto* practice = std::get_if<NotePractice>(&m_exercise))
+   if (judgesWrongNotes())
    {
+      const KeySignature* key = keySignature();
       for (const NoteOctave& note : detected)
       {
          m_ghost_notes.push_back(
-            practice->key_signature.has_value()
-               ? spellNoteInKey(note, *practice->key_signature)
-               : withOwnAccidental(note));
+            key != nullptr ? spellNoteInKey(note, *key) : withOwnAccidental(note));
       }
    }
 }
