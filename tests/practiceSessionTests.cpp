@@ -246,3 +246,42 @@ TEST_CASE("the detection channel clears the pitch when tuning starts or stops")
    channel.setTuning(false);
    CHECK_FALSE(channel.pitch().frequency.has_value());
 }
+
+TEST_CASE("the previous note is not a mistake while it rings on")
+{
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   session.start(positionPractice(1), START);
+   const std::vector<NoteOctave> previous = session.target();
+   PracticeSession::TimePoint now = START + 1s;
+   while (not session.handleDetection(previous, now)) {}
+   const auto shows_ghost = [&](const std::vector<NoteOctave>& played) {
+      session.handleDetection(played, now);
+      return not session.ghostNotes().empty();
+   };
+
+   for (int i = 0; i < 40; ++i)
+   {
+      now += 50ms;
+      CHECK_FALSE(shows_ghost(previous));
+   }
+
+   SUBCASE("playing it again after a pause is")
+   {
+      now += 600ms;
+      CHECK(shows_ghost(previous));
+   }
+   SUBCASE("playing it again after another wrong note is")
+   {
+      const std::vector<NoteOctave> other = {{Note::Fs, 2}};
+      for (int i = 0; i < 3; ++i)
+      {
+         now += 50ms;
+         CHECK(shows_ghost(other));
+      }
+      now += 50ms;
+      session.handleDetection(previous, now);
+      REQUIRE(session.ghostNotes().size() == 1);
+      CHECK(session.ghostNotes().front().note == previous.front());
+   }
+}

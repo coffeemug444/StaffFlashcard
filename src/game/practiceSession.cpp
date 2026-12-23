@@ -13,6 +13,9 @@ using Milliseconds = std::chrono::duration<float, std::milli>;
 
 constexpr auto NEW_TARGET_TIMEOUT = 500ms;
 constexpr int CORRECT_GUESSES_TO_ADVANCE = 3;
+// A ringing note drops out now and then, and may be misheard for a moment.
+constexpr auto RINGING_PAUSE = 500ms;
+constexpr int OTHER_DETECTIONS_TO_STOP_RINGING = 3;
 constexpr Milliseconds FEEDBACK_HOLD = 120ms;
 constexpr Milliseconds FEEDBACK_FADE = 220ms;
 
@@ -103,7 +106,7 @@ bool PracticeSession::handleDetection(std::span<const NoteOctave> detected, Time
    {
       setFeedback(Feedback::CORRECT, now);
    }
-   else
+   else if (not isPreviousNoteRinging(detected, now))
    {
       setIncorrectFeedback(detected, now);
    }
@@ -204,6 +207,13 @@ void PracticeSession::recordAnswer(TimePoint now)
 void PracticeSession::chooseTarget(TimePoint now)
 {
    ++m_target_number;
+   m_ringing_pitches.clear();
+   if (std::holds_alternative<NotePractice>(m_exercise))
+   {
+      m_ringing_pitches = pitchSet(target());
+   }
+   m_ringing_time = now;
+   m_other_detections = 0;
    if (const auto* notes = std::get_if<NotePractice>(&m_exercise))
    {
       chooseNote(*notes);
@@ -316,6 +326,32 @@ void PracticeSession::showFreeplayNote(
    }
    m_notes = {spelled};
    setFeedback(Feedback::CORRECT, now);
+}
+
+bool PracticeSession::isPreviousNoteRinging(
+   std::span<const NoteOctave> detected,
+   TimePoint now)
+{
+   if (now - m_ringing_time > RINGING_PAUSE)
+   {
+      m_ringing_pitches.clear();
+   }
+   if (m_ringing_pitches.empty())
+   {
+      return false;
+   }
+   if (pitchSet(detected) == m_ringing_pitches)
+   {
+      m_ringing_time = now;
+      m_other_detections = 0;
+      return true;
+   }
+   ++m_other_detections;
+   if (m_other_detections >= OTHER_DETECTIONS_TO_STOP_RINGING)
+   {
+      m_ringing_pitches.clear();
+   }
+   return false;
 }
 
 void PracticeSession::setFeedback(Feedback feedback, TimePoint now)

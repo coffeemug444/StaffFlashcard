@@ -95,6 +95,9 @@ private:
       const Freeplay& freeplay,
       std::span<const NoteOctave> detected,
       TimePoint now);
+   // Whether this is the previous note, which often rings on after the next one
+   // is shown. It counts as new again after a pause or another note.
+   bool isPreviousNoteRinging(std::span<const NoteOctave> detected, TimePoint now);
    void setFeedback(Feedback feedback, TimePoint now);
    void setIncorrectFeedback(std::span<const NoteOctave> detected, TimePoint now);
    std::size_t randomIndex(std::size_t size);
@@ -125,6 +128,10 @@ private:
    int m_correct_guesses{0};
 
    int m_target_number{0};
+
+   std::vector<int> m_ringing_pitches; // empty once the previous note has stopped
+   TimePoint m_ringing_time; // when it was last heard
+   int m_other_detections{0}; // in a row, since then
 
    Feedback m_feedback{Feedback::NONE};
    TimePoint m_feedback_time;
