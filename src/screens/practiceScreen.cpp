@@ -14,6 +14,7 @@ void PracticeScreen::reset(ui::TimePoint now)
 void PracticeScreen::update(ui::TimePoint now)
 {
    m_now = now;
+   m_staff_view.update(m_session, now);
    m_reacting_notes.update(m_session, now);
 }
 

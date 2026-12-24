@@ -6,14 +6,14 @@
 #include "game/practiceSession.hpp"
 #include "game/settings.hpp"
 #include "pieceImporter.hpp"
-#include "ui/audioSetup.hpp"
-#include "ui/homeScreen.hpp"
-#include "ui/practiceScreen.hpp"
-#include "ui/progressScreen.hpp"
-#include "ui/staffSetup.hpp"
-#include "ui/summaryScreen.hpp"
-#include "ui/tunerScreen.hpp"
-#include "ui/widgets.hpp"
+#include "screens/audioSetup.hpp"
+#include "screens/homeScreen.hpp"
+#include "screens/practiceScreen.hpp"
+#include "screens/progressScreen.hpp"
+#include "screens/staffSetup.hpp"
+#include "screens/summaryScreen.hpp"
+#include "screens/tunerScreen.hpp"
+#include "ui/screen.hpp"
 
 #include <SFML/Graphics.hpp>
 
@@ -100,7 +100,7 @@ private:
    void drawStage(sf::RenderTarget& target);
    void drawTransition();
 
-   Interactive& currentScreen();
+   Screen& currentScreen();
 
    Settings m_settings;
    sf::RenderWindow m_window;

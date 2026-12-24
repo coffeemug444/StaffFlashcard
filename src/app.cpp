@@ -1,27 +1,20 @@
 #include "app.hpp"
 
-#include "platform/appPaths.hpp"
 #include "game/progress.hpp"
-#include "music/glyphs.hpp"
-#include "music/musicXml.hpp"
+#include "pieceLibrary.hpp"
+#include "platform/savedFiles.hpp"
 #include "ui/canvas.hpp"
-#include "ui/font.hpp"
-#include "ui/shapes.hpp"
 #include "ui/theme.hpp"
+#include "windowIcon.hpp"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <expected>
-#include <filesystem>
-#include <system_error>
 #include <ctime>
 #include <fstream>
-#include <iostream>
 #include <optional>
 #include <random>
 #include <utility>
@@ -35,9 +28,6 @@ constexpr unsigned FRAMERATE_LIMIT = 144;
 
 constexpr std::string_view SETTINGS_FILE = "settings.dat";
 constexpr std::string_view HISTORY_FILE = "practice_history.dat";
-constexpr std::string_view PIECE_DIRECTORY = "pieces";
-constexpr std::array<std::string_view, 2> PIECE_EXTENSIONS = {".musicxml", ".xml"};
-constexpr std::uintmax_t MAX_PIECE_BYTES = 32u * 1024u * 1024u;
 constexpr int MIN_ANSWERS_FOR_SUMMARY = 5;
 constexpr sf::Vector2u MINIMUM_WINDOW_SIZE{480, 320};
 constexpr unsigned ANTI_ALIASING = 4;
@@ -45,51 +35,8 @@ constexpr std::chrono::duration<float> TRANSITION_TIME{0.15f};
 constexpr std::chrono::seconds HISTORY_SAVE_INTERVAL{30};
 constexpr const char* WINDOW_TITLE = "Staff flashcard";
 constexpr int MAX_WINDOW_COORDINATE = 16384;
-constexpr unsigned ICON_SIZE = 128;
-constexpr float ICON_CORNER_RADIUS = 26.f;
-// How much of the icon's height the clef takes up.
-constexpr float ICON_CLEF_HEIGHT = 0.86f;
-constexpr sf::Color ICON_BACKGROUND{30, 24, 20};
-constexpr sf::Color ICON_CLEF{226, 212, 190};
 
 constexpr float SCROLL_ROWS_PER_NOTCH = 1.f;
-
-// Writes a new file and then puts it in the place of the old one, so that a
-// crash while writing cannot damage what was saved before. Failing to save is
-// not worth interrupting practice for.
-template <typename Write>
-void saveFile(std::string_view name, Write write)
-{
-   const std::filesystem::path path = appFile(name);
-   std::filesystem::path temporary = path;
-   temporary += ".tmp";
-   {
-      std::ofstream file{temporary};
-      write(file);
-      file.flush();
-      if (not file)
-      {
-         std::cerr << "Could not write " << temporary.string() << '\n';
-         return;
-      }
-   }
-   std::error_code error;
-   std::filesystem::rename(temporary, path, error);
-   if (error)
-   {
-      std::cerr << "Could not replace " << path.string() << ": " << error.message() << '\n';
-   }
-}
-
-// Creates an empty file if there is none yet.
-std::ifstream openSavedFile(std::string_view name)
-{
-   if (not std::filesystem::exists(appFile(name)))
-   {
-      saveFile(name, [](std::ostream&) {});
-   }
-   return std::ifstream{appFile(name)};
-}
 
 // The local date as YYYY-MM-DD.
 std::string today()
@@ -110,58 +57,6 @@ std::string unitOf(const Exercise& exercise)
 sf::ContextSettings contextSettings()
 {
    return sf::ContextSettings{.antiAliasingLevel = ANTI_ALIASING};
-}
-
-// Where the drawn pixels of an image are.
-sf::FloatRect inkBounds(const sf::Image& image)
-{
-   const sf::Vector2u size = image.getSize();
-   sf::Vector2u low = size;
-   sf::Vector2u high{0, 0};
-   for (unsigned y = 0; y < size.y; ++y)
-   {
-      for (unsigned x = 0; x < size.x; ++x)
-      {
-         if (image.getPixel({x, y}).a > 0)
-         {
-            low = {std::min(low.x, x), std::min(low.y, y)};
-            high = {std::max(high.x, x + 1), std::max(high.y, y + 1)};
-         }
-      }
-   }
-   return {sf::Vector2f{low}, sf::Vector2f{high} - sf::Vector2f{low}};
-}
-
-// A treble clef on a rounded tile, in the colours of the dark theme whichever
-// theme is chosen, so that it is the same icon every time.
-sf::Image windowIcon()
-{
-   const float size = static_cast<float>(ICON_SIZE);
-   const sf::Vector2f middle{size / 2.f, size / 2.f};
-   sf::RenderTexture canvas{{ICON_SIZE, ICON_SIZE}, contextSettings()};
-
-   sf::Text clef{ui::font(), sf::String{glyphs::CLEF}, ICON_SIZE};
-   clef.setFillColor(ICON_CLEF);
-   const sf::FloatRect bounds = clef.getLocalBounds();
-   const float scale = size * ICON_CLEF_HEIGHT / bounds.size.y;
-   clef.setOrigin(bounds.getCenter());
-   clef.setScale({scale, scale});
-   clef.setPosition(middle);
-
-   // The bounds of the text are not those of what is drawn, so the clef is
-   // drawn once to see where it ends up, and then moved to the middle.
-   canvas.clear(sf::Color::Transparent);
-   canvas.draw(clef);
-   canvas.display();
-   clef.move(middle - inkBounds(canvas.getTexture().copyToImage()).getCenter());
-
-   canvas.clear(sf::Color::Transparent);
-   ui::drawRoundedRect(
-      canvas, {{0.f, 0.f}, {size, size}}, ICON_BACKGROUND, ICON_BACKGROUND,
-      ICON_CORNER_RADIUS);
-   canvas.draw(clef);
-   canvas.display();
-   return canvas.getTexture().copyToImage();
 }
 
 // The size of the window, or of the screen if it is fullscreen.
@@ -207,94 +102,6 @@ PracticeSelection loadSelection()
 {
    std::ifstream file = openSavedFile(SELECTION_FILE);
    return readSelection(file);
-}
-
-// The MusicXML files in the pieces folder, which is created if it is missing.
-std::vector<std::string> listPieces()
-{
-   const std::filesystem::path directory = appFile(PIECE_DIRECTORY);
-   std::error_code error;
-   std::filesystem::create_directories(directory, error);
-
-   std::vector<std::string> files;
-   for (std::filesystem::directory_iterator it{directory, error};
-        not error and it != std::filesystem::directory_iterator{};
-        it.increment(error))
-   {
-      std::string extension = it->path().extension().string();
-      std::ranges::transform(extension, extension.begin(), [](unsigned char c) {
-         return static_cast<char>(std::tolower(c));
-      });
-      if (it->is_regular_file(error)
-          and std::ranges::contains(PIECE_EXTENSIONS, extension))
-      {
-         files.push_back(it->path().filename().string());
-      }
-   }
-   std::ranges::sort(files);
-   return files;
-}
-
-std::expected<Piece, std::string> loadPiece(const std::string& file_name)
-{
-   const std::filesystem::path path = appFile(PIECE_DIRECTORY) / file_name;
-   std::error_code error;
-   const std::uintmax_t size = std::filesystem::file_size(path, error);
-   std::ifstream file{path, std::ios::binary};
-   if (error or not file)
-   {
-      return std::unexpected{"Could not open " + file_name + "."};
-   }
-   if (size > MAX_PIECE_BYTES)
-   {
-      return std::unexpected{file_name + " is too large to be one piece."};
-   }
-   std::string text(static_cast<std::size_t>(size), '\0');
-   file.read(text.data(), static_cast<std::streamsize>(text.size()));
-   text.resize(static_cast<std::size_t>(file.gcount()));
-
-   std::expected<Piece, std::string> piece = readMusicXml(text);
-   // The name in the list, which can be changed there, and not what the file
-   // calls itself.
-   if (piece.has_value())
-   {
-      piece->title = path.stem().string();
-   }
-   return piece;
-}
-
-std::optional<std::string> deletePiece(const std::string& file_name)
-{
-   std::error_code error;
-   if (not std::filesystem::remove(appFile(PIECE_DIRECTORY) / file_name, error) or error)
-   {
-      return "Could not delete " + file_name + ".";
-   }
-   return std::nullopt;
-}
-
-std::expected<std::string, std::string> renamePiece(
-   const std::string& file_name, const std::string& name)
-{
-   const std::filesystem::path directory = appFile(PIECE_DIRECTORY);
-   const std::string renamed = name + std::filesystem::path{file_name}.extension().string();
-   // A name is a name in the pieces folder, and nothing else.
-   if (name.empty() or name.front() == '.'
-       or std::filesystem::path{renamed}.filename().string() != renamed)
-   {
-      return std::unexpected{"That name cannot be used for a file."};
-   }
-   std::error_code error;
-   if (std::filesystem::exists(directory / renamed, error))
-   {
-      return std::unexpected{"There is a piece with that name already."};
-   }
-   std::filesystem::rename(directory / file_name, directory / renamed, error);
-   if (error)
-   {
-      return std::unexpected{"Could not rename " + file_name + "."};
-   }
-   return renamed;
 }
 
 void saveSelection(const PracticeSelection& selection)
@@ -414,7 +221,7 @@ void App::setUpWindow()
 {
    m_window.setFramerateLimit(FRAMERATE_LIMIT);
    m_window.setMinimumSize(MINIMUM_WINDOW_SIZE);
-   static const sf::Image icon = windowIcon();
+   static const sf::Image icon = makeWindowIcon(contextSettings());
    m_window.setIcon(icon);
    if (not m_settings.fullscreen and m_settings.window.has_value()
        and std::abs(m_settings.window->x) < MAX_WINDOW_COORDINATE
@@ -717,8 +524,6 @@ bool App::selectSavedDevice()
 
 void App::pickDevice(const std::string& device)
 {
-   // This runs in the click of a device button, so the list must stay as it
-   // is: showAudioSetup() and listen() would replace it.
    m_audio_processor.stop();
    if (not m_audio_processor.setDevice(device))
    {
@@ -941,7 +746,7 @@ void App::publishTarget()
    }
 }
 
-Interactive& App::currentScreen()
+Screen& App::currentScreen()
 {
    switch (m_stage)
    {

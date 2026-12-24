@@ -75,30 +75,45 @@ if(STAFF_AUDIO_DEBUG)
     target_compile_definitions(flashcard_core PUBLIC STAFF_AUDIO_DEBUG)
 endif()
 
+# The widgets that the screens are made of, with the theme and the helpers for
+# drawing. Of the rest it only knows the names of the themes (game/settings):
+# keep music and practice out of it.
+add_library(flashcard_ui STATIC
+    src/platform/appPaths.cpp
+    src/ui/buttonGroup.cpp
+    src/ui/clickable.cpp
+    src/ui/screen.cpp
+    src/ui/shapes.cpp
+    src/ui/theme.cpp
+    src/ui/tooltip.cpp)
+target_link_libraries(flashcard_ui PUBLIC flashcard_core SFML::Graphics)
+
 add_executable(StaffFlashcard
     src/main.cpp
     src/app.cpp
     src/audio/audioProcessor.cpp
     src/pieceImporter.cpp
-    src/platform/appPaths.cpp
+    src/pieceLibrary.cpp
     src/platform/process.cpp
-    src/ui/audioSetup.cpp
-    src/ui/buttonGroup.cpp
-    src/ui/clickable.cpp
-    src/ui/fretboardView.cpp
-    src/ui/homeScreen.cpp
-    src/ui/practiceScreen.cpp
-    src/ui/progressScreen.cpp
-    src/ui/reactingNotes.cpp
-    src/ui/shapes.cpp
-    src/ui/staffSetup.cpp
-    src/ui/staffView.cpp
-    src/ui/summaryScreen.cpp
-    src/ui/theme.cpp
-    src/ui/tooltip.cpp
-    src/ui/tunerScreen.cpp)
+    src/platform/savedFiles.cpp
+    src/screens/audioSetup.cpp
+    src/screens/homeScreen.cpp
+    src/screens/pieceList.cpp
+    src/screens/practiceScreen.cpp
+    src/screens/progressScreen.cpp
+    src/screens/staffSetup.cpp
+    src/screens/summaryScreen.cpp
+    src/screens/tunerScreen.cpp
+    src/views/fretboardView.cpp
+    src/views/glowTexture.cpp
+    src/views/reactingNotes.cpp
+    src/views/sheetLayout.cpp
+    src/views/sheetView.cpp
+    src/views/staffNotation.cpp
+    src/views/staffView.cpp
+    src/windowIcon.cpp)
 target_link_libraries(StaffFlashcard PRIVATE
-    flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
+    flashcard_ui flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
 
 # Says what the app would make of a MusicXML file; used by tools/scan_to_piece.py.
 add_executable(piece-info src/tools/pieceInfo.cpp)

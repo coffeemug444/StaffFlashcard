@@ -1,7 +1,7 @@
 #include "progressScreen.hpp"
 
 #include "ui/canvas.hpp"
-#include "ui/fretboardView.hpp"
+#include "views/fretboardView.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
@@ -139,19 +139,9 @@ void ProgressScreen::show(Progress progress)
    m_trend_note.placeLeft(TREND_LEFT, SLOWEST_TOP - 6.f);
 }
 
-void ProgressScreen::mouseMoved(sf::Vector2f pos)
+std::vector<Interactive*> ProgressScreen::widgets()
 {
-   m_back_button.mouseMoved(pos);
-}
-
-void ProgressScreen::mouseDown(sf::Vector2f pos)
-{
-   m_back_button.mouseDown(pos);
-}
-
-void ProgressScreen::mouseUp(sf::Vector2f pos)
-{
-   m_back_button.mouseUp(pos);
+   return {&m_back_button};
 }
 
 void ProgressScreen::draw(sf::RenderTarget& target, sf::RenderStates states) const

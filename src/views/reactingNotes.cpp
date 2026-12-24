@@ -1,6 +1,6 @@
 #include "reactingNotes.hpp"
 
-#include "ui/staffView.hpp"
+#include "views/staffNotation.hpp"
 #include "ui/theme.hpp"
 
 #include <numbers>
@@ -62,7 +62,7 @@ void ReactingNotes::drawDeparture(
    const float scale = 1.f + (POP_SCALE * pop);
    sf::Transform transform;
    transform.translate({0.f, -FLIGHT_HEIGHT * progress * progress});
-   transform.scale({scale, scale}, StaffView::centerOf(m_departing));
+   transform.scale({scale, scale}, notation::centerOf(m_departing));
    const sf::Color color = ui::mixColors(theme.note, theme.glow, 0.5f);
-   StaffView::drawNotes(target, m_departing, ui::faded(color, 1.f - progress), transform);
+   notation::drawNotes(target, m_departing, ui::faded(color, 1.f - progress), transform);
 }

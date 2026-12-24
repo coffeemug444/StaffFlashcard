@@ -1,7 +1,7 @@
 #pragma once
 
 #include "game/practiceSelection.hpp"
-#include "ui/interactive.hpp"
+#include "ui/screen.hpp"
 #include "ui/text.hpp"
 #include "ui/widgets.hpp"
 
@@ -13,7 +13,7 @@
 
 // The first screen: leads to the two kinds of practice, and holds the tools
 // that do not belong to either.
-class HomeScreen : public Interactive
+class HomeScreen : public Screen
 {
 public:
    struct Callbacks
@@ -32,8 +32,6 @@ public:
    // Shows or hides the list of keys.
    void toggleKeys() { m_show_keys = not m_show_keys; }
 
-   void mouseMoved(sf::Vector2f pos) override;
-   void mouseDown(sf::Vector2f pos) override;
    void mouseUp(sf::Vector2f pos) override;
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
@@ -46,7 +44,7 @@ private:
       std::vector<ui::Label> lines;
    };
 
-   void forEachButton(void (Interactive::*handler)(sf::Vector2f), sf::Vector2f pos);
+   std::vector<Interactive*> widgets() override;
 
    Callbacks m_callbacks;
    ui::Label m_title;

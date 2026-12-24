@@ -50,7 +50,7 @@ void AudioSetup::setDevices(const std::vector<std::string>& devices)
    const std::size_t columns = std::max<std::size_t>(1, (devices.size() + MAX_ROWS - 1) / MAX_ROWS);
    const float column_step = (WIDTH + ui::BUTTON_GAP) / static_cast<float>(columns);
 
-   m_listening = false;
+   setCanContinue(false);
    m_buttons.clear();
    m_buttons.reserve(devices.size());
    for (const std::string& device : devices)
@@ -71,13 +71,13 @@ void AudioSetup::setDevices(const std::vector<std::string>& devices)
 
 void AudioSetup::showError(const std::string& message)
 {
-   m_listening = false;
+   setCanContinue(false);
    setSubtitle(message, &theme::Theme::text_error);
 }
 
 void AudioSetup::setListening(const std::string& device, ui::TimePoint now)
 {
-   m_listening = true;
+   setCanContinue(true);
    m_level = 0.f;
    m_peak = 0.f;
    m_now = now;
@@ -129,43 +129,22 @@ void AudioSetup::setSubtitle(const std::string& text, ui::Label::ColorRole color
    m_subtitle.placeLeft(LEFT, SUBTITLE_TOP);
 }
 
-void AudioSetup::mouseMoved(sf::Vector2f pos)
+std::vector<Interactive*> AudioSetup::widgets()
 {
-   // By index: picking a device may show an error, but never changes the list.
-   for (std::size_t i = 0; i < m_buttons.size(); ++i)
+   // The button to continue is among them while it is hidden, so that it
+   // knows where the mouse is when it appears. It cannot be clicked then.
+   std::vector<Interactive*> shown{&m_continue_button};
+   for (Button& button : m_buttons)
    {
-      m_buttons.at(i).mouseMoved(pos);
+      shown.push_back(&button);
    }
-   if (m_listening)
-   {
-      m_continue_button.mouseMoved(pos);
-   }
+   return shown;
 }
 
-void AudioSetup::mouseDown(sf::Vector2f pos)
+void AudioSetup::setCanContinue(bool listening)
 {
-   // By index: picking a device may show an error, but never changes the list.
-   for (std::size_t i = 0; i < m_buttons.size(); ++i)
-   {
-      m_buttons.at(i).mouseDown(pos);
-   }
-   if (m_listening)
-   {
-      m_continue_button.mouseDown(pos);
-   }
-}
-
-void AudioSetup::mouseUp(sf::Vector2f pos)
-{
-   // By index: picking a device may show an error, but never changes the list.
-   for (std::size_t i = 0; i < m_buttons.size(); ++i)
-   {
-      m_buttons.at(i).mouseUp(pos);
-   }
-   if (m_listening)
-   {
-      m_continue_button.mouseUp(pos);
-   }
+   m_listening = listening;
+   m_continue_button.setEnabled(listening);
 }
 
 void AudioSetup::draw(sf::RenderTarget& target, sf::RenderStates states) const

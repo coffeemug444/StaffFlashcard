@@ -1,7 +1,7 @@
 #pragma once
 
 #include "game/sessionSummary.hpp"
-#include "ui/interactive.hpp"
+#include "ui/screen.hpp"
 #include "ui/text.hpp"
 #include "ui/widgets.hpp"
 
@@ -14,7 +14,7 @@
 
 // Shows how a session went: a heatmap of the fretboard for notes, and the
 // slowest notes or chords.
-class SummaryScreen : public Interactive
+class SummaryScreen : public Screen
 {
 public:
    SummaryScreen(std::function<void()> play_again, std::function<void()> change_setup);
@@ -27,12 +27,10 @@ public:
       SessionSummary summary,
       std::string_view unit);
 
-   void mouseMoved(sf::Vector2f pos) override;
-   void mouseDown(sf::Vector2f pos) override;
-   void mouseUp(sf::Vector2f pos) override;
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
 private:
+   std::vector<Interactive*> widgets() override;
    SessionSummary m_summary;
    bool m_chords{false};
    ui::Label m_title;

@@ -1,8 +1,9 @@
 #pragma once
 
 #include "game/practiceSelection.hpp"
+#include "screens/pieceList.hpp"
 #include "ui/buttonGroup.hpp"
-#include "ui/interactive.hpp"
+#include "ui/screen.hpp"
 #include "ui/text.hpp"
 #include "ui/widgets.hpp"
 
@@ -18,7 +19,7 @@
 
 // The screen for choosing what to practise, within one section: the drills, or
 // the exercises to play freely.
-class StaffSetup : public Interactive
+class StaffSetup : public Screen
 {
 public:
    struct Callbacks
@@ -54,8 +55,7 @@ public:
    StaffSetup& operator=(StaffSetup&&) = delete;
    ~StaffSetup() override = default;
 
-   // Sets the files to choose a piece from. This replaces the buttons of the
-   // list, so it must not be called from a callback of this screen.
+   // Sets the files to choose a piece from.
    void setPieces(std::vector<std::string> files);
 
    // Chooses one of the listed pieces and shows a message about it.
@@ -66,9 +66,7 @@ public:
    // no other can be started.
    void setImportProgress(const std::optional<std::string>& progress);
 
-   // Offers every scale and chord quality, or only the basic ones. Those are
-   // other buttons then, so like setPieces() this must not be called from a
-   // callback of this screen.
+   // Offers every scale and chord quality, or only the basic ones.
    void setAdvanced(bool advanced);
 
    // Shows the section, with the mode that was last used in it.
@@ -82,19 +80,16 @@ public:
    // Shows the page a number of tabs to the right, or to the left if negative.
    void stepTab(int steps);
    // Moves the list of pieces down by a number of rows, or up if negative.
-   // Like setPieces(), not to be called from a callback of this screen.
    void scrollPieces(int rows);
 
    // Whether a piece is being renamed. All keys then belong to its name:
    // pass them on with the functions below.
-   bool isEditing() const { return m_renaming.has_value(); }
-   void textEntered(char32_t character);
-   void eraseCharacter();
+   bool isEditing() const { return m_piece_list.isEditing(); }
+   void textEntered(char32_t character) { m_piece_list.textEntered(character); }
+   void eraseCharacter() { m_piece_list.eraseCharacter(); }
    // Renames the piece, or leaves it as it was.
-   void finishEditing(bool save);
+   void finishEditing(bool save) { m_piece_list.finishEditing(save); }
 
-   void mouseMoved(sf::Vector2f pos) override;
-   void mouseDown(sf::Vector2f pos) override;
    void mouseUp(sf::Vector2f pos) override;
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
@@ -106,10 +101,14 @@ private:
       std::vector<const ui::Label*> labels;
    };
 
+   // The widgets of the current page, and those that every page has.
+   std::vector<Interactive*> widgets() override;
    PracticeSelection readWidgets() const;
    // Explains the option under the mouse, if there is one.
    void drawOptionTooltip(sf::RenderTarget& target) const;
    void updateWidgets();
+   // Takes over what the list of pieces changed, and says this about it.
+   void pieceListChanged(std::string message);
    // What to say instead of the usual status while choosing a piece, if
    // anything.
    std::optional<std::string> pieceStatus() const;
@@ -117,30 +116,6 @@ private:
    const ButtonGroup& tabs() const;
    ButtonGroup& tabs();
    void changeMode(PracticeMode mode);
-   // Replaces the piece buttons by those of the rows in view.
-   void listPieces();
-   // What the buttons beside a piece do. They only say what was clicked:
-   // it is done after the click, as it replaces the buttons.
-   struct PieceAction
-   {
-      enum class Kind : std::uint8_t
-      {
-         RENAME,
-         DELETE,
-         SAVE,
-         CANCEL
-      };
-      Kind kind;
-      std::string file;
-   };
-   void runPieceAction(const PieceAction& action);
-   void deletePiece(const std::string& file);
-   // Moves the list to where the scroll bar was dragged.
-   void dragScrollBar(float y);
-   void drawPieceList(sf::RenderTarget& target, sf::RenderStates states) const;
-   std::size_t firstListedPiece() const;
-   // Calls a member function on every visible widget.
-   void forEachWidget(void (Interactive::*handler)(sf::Vector2f), sf::Vector2f pos);
 
    Callbacks m_callbacks;
    PracticeSelection m_selection;
@@ -155,25 +130,7 @@ private:
    ButtonGroup m_chord_qualities;
    ButtonGroup m_chord_positions;
    ButtonGroup m_intervals;
-   std::vector<std::string> m_piece_files;
-   int m_piece_scroll{0}; // the first row of pieces in view
-   ButtonGroup m_pieces; // the pieces in view
-   // The buttons inside the rows, and what is drawn on each.
-   enum class PieceIcon : std::uint8_t
-   {
-      PENCIL,
-      BIN,
-      TICK,
-      CROSS,
-      QUESTION
-   };
-   std::vector<Button> m_piece_actions;
-   std::vector<PieceIcon> m_piece_icons;
-   std::optional<PieceAction> m_pending_action;
-   std::optional<std::string> m_confirming_delete; // the file that was asked about
-   std::optional<std::string> m_renaming; // the file whose name is edited
-   std::string m_new_name;
-   bool m_dragging_scroll_bar{false};
+   PieceList m_piece_list;
    std::string m_piece_message; // such as why the chosen piece could not be started
    std::optional<std::string> m_import_progress;
    Button m_import_button;
@@ -194,7 +151,6 @@ private:
    ui::Label m_chord_quality_label;
    ui::Label m_chord_position_label;
    ui::Label m_interval_label;
-   ui::Label m_piece_range; // which of the pieces are in view
    ui::Label m_accidentals_label;
    // What to pick, or what the selection includes.
    ui::Label m_status;

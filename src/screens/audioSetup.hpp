@@ -1,7 +1,7 @@
 #pragma once
 
 #include "ui/animation.hpp"
-#include "ui/interactive.hpp"
+#include "ui/screen.hpp"
 #include "ui/text.hpp"
 #include "ui/widgets.hpp"
 
@@ -13,15 +13,14 @@
 
 // The screen for choosing an audio input device. A chosen device is listened
 // to, and its input level shown, before going on.
-class AudioSetup : public Interactive
+class AudioSetup : public Screen
 {
 public:
    AudioSetup(
       std::function<void(const std::string&)> pick_device,
       std::function<void()> proceed);
 
-   // Must not be called from the pick_device callback, because it replaces the
-   // button that is being clicked. Forgets the device that is listened to.
+   // Forgets the device that is listened to.
    void setDevices(const std::vector<std::string>& devices);
    // Replaces the instructions until the devices are set again.
    void showError(const std::string& message);
@@ -31,12 +30,11 @@ public:
    // Call this once per frame while listening, with a level from 0 to 1.
    void update(float level, ui::TimePoint now);
 
-   void mouseMoved(sf::Vector2f pos) override;
-   void mouseDown(sf::Vector2f pos) override;
-   void mouseUp(sf::Vector2f pos) override;
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
 private:
+   std::vector<Interactive*> widgets() override;
+   void setCanContinue(bool listening);
    void setSubtitle(const std::string& text, ui::Label::ColorRole color);
    void drawMeter(sf::RenderTarget& target) const;
 

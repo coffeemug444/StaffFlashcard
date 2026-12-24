@@ -2,7 +2,7 @@
 
 #include "audio/pitch.hpp"
 #include "ui/animation.hpp"
-#include "ui/interactive.hpp"
+#include "ui/screen.hpp"
 #include "ui/text.hpp"
 #include "ui/widgets.hpp"
 
@@ -12,7 +12,7 @@
 
 // Tunes the open strings: a string that vibrates with the input level, above
 // a scale that shows how far the closest string is out of tune.
-class TunerScreen : public Interactive
+class TunerScreen : public Screen
 {
 public:
    explicit TunerScreen(std::function<void()> back);
@@ -22,12 +22,10 @@ public:
    // Call this once per frame.
    void update(const PitchReading& reading, ui::TimePoint now);
 
-   void mouseMoved(sf::Vector2f pos) override;
-   void mouseDown(sf::Vector2f pos) override;
-   void mouseUp(sf::Vector2f pos) override;
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
 private:
+   std::vector<Interactive*> widgets() override;
    void drawVibratingString(sf::RenderTarget& target) const;
    void drawStringNames(sf::RenderTarget& target) const;
    void drawScale(sf::RenderTarget& target) const;

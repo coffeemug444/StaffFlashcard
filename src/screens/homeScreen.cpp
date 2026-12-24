@@ -156,33 +156,25 @@ HomeScreen::HomeScreen(bool advanced, Callbacks callbacks)
    }
 }
 
-void HomeScreen::forEachButton(void (Interactive::*handler)(sf::Vector2f), sf::Vector2f pos)
+std::vector<Interactive*> HomeScreen::widgets()
 {
+   std::vector<Interactive*> shown;
    for (Card& card : m_cards)
    {
-      (card.button.*handler)(pos);
+      shown.push_back(&card.button);
    }
    for (Button& tool : m_tools)
    {
-      (tool.*handler)(pos);
+      shown.push_back(&tool);
    }
-   (m_advanced.*handler)(pos);
-}
-
-void HomeScreen::mouseMoved(sf::Vector2f pos)
-{
-   forEachButton(&Interactive::mouseMoved, pos);
-}
-
-void HomeScreen::mouseDown(sf::Vector2f pos)
-{
-   forEachButton(&Interactive::mouseDown, pos);
+   shown.push_back(&m_advanced);
+   return shown;
 }
 
 void HomeScreen::mouseUp(sf::Vector2f pos)
 {
    const bool was_advanced = m_advanced.checked();
-   forEachButton(&Interactive::mouseUp, pos);
+   Screen::mouseUp(pos);
    if (m_advanced.checked() != was_advanced)
    {
       m_callbacks.set_advanced(m_advanced.checked());

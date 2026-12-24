@@ -98,19 +98,9 @@ bool TunerScreen::isInTune() const
    return std::abs(m_tuning.cents) <= IN_TUNE_CENTS;
 }
 
-void TunerScreen::mouseMoved(sf::Vector2f pos)
+std::vector<Interactive*> TunerScreen::widgets()
 {
-   m_back_button.mouseMoved(pos);
-}
-
-void TunerScreen::mouseDown(sf::Vector2f pos)
-{
-   m_back_button.mouseDown(pos);
-}
-
-void TunerScreen::mouseUp(sf::Vector2f pos)
-{
-   m_back_button.mouseUp(pos);
+   return {&m_back_button};
 }
 
 void TunerScreen::draw(sf::RenderTarget& target, sf::RenderStates states) const

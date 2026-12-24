@@ -2,12 +2,12 @@
 
 #include "game/practiceSession.hpp"
 #include "ui/animation.hpp"
-#include "ui/interactive.hpp"
-#include "ui/reactingNotes.hpp"
-#include "ui/staffView.hpp"
+#include "ui/screen.hpp"
+#include "views/reactingNotes.hpp"
+#include "views/staffView.hpp"
 
 // The running session.
-class PracticeScreen : public Interactive
+class PracticeScreen : public Screen
 {
 public:
    // The session must outlive the screen.
@@ -18,12 +18,12 @@ public:
    // Call this once per frame, after the session has been updated.
    void update(ui::TimePoint now);
 
-   void mouseMoved(sf::Vector2f /*pos*/) override {}
-   void mouseDown(sf::Vector2f /*pos*/) override {}
-   void mouseUp(sf::Vector2f /*pos*/) override {}
    void draw(sf::RenderTarget& target, sf::RenderStates states) const override;
 
 private:
+   // It is played, not clicked.
+   std::vector<Interactive*> widgets() override { return {}; }
+
    const PracticeSession& m_session;
    ui::TimePoint m_now;
    StaffView m_staff_view;

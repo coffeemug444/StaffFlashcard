@@ -2,7 +2,7 @@
 
 #include "game/practiceHistory.hpp"
 #include "ui/canvas.hpp"
-#include "ui/fretboardView.hpp"
+#include "views/fretboardView.hpp"
 #include "ui/theme.hpp"
 
 #include <algorithm>
@@ -107,22 +107,9 @@ void SummaryScreen::show(
    }
 }
 
-void SummaryScreen::mouseMoved(sf::Vector2f pos)
+std::vector<Interactive*> SummaryScreen::widgets()
 {
-   m_setup_button.mouseMoved(pos);
-   m_again_button.mouseMoved(pos);
-}
-
-void SummaryScreen::mouseDown(sf::Vector2f pos)
-{
-   m_setup_button.mouseDown(pos);
-   m_again_button.mouseDown(pos);
-}
-
-void SummaryScreen::mouseUp(sf::Vector2f pos)
-{
-   m_setup_button.mouseUp(pos);
-   m_again_button.mouseUp(pos);
+   return {&m_setup_button, &m_again_button};
 }
 
 void SummaryScreen::draw(sf::RenderTarget& target, sf::RenderStates states) const
