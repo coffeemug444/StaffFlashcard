@@ -73,6 +73,10 @@ constexpr int FIRST_THUMP_WINDOW = 4;
 // Struck again, it comes back to this much of where it was, which is taken
 // to fall by a quarter in a second.
 constexpr double STRUCK_AGAIN_SHARE = 0.5;
+// And by this much of the loudest level of any semitone in the history: in the
+// recordings the quietest notes that were played rose by a tenth of it, and
+// what was not played by a twentieth.
+constexpr double STRUCK_RINGING_SHARE = 0.07;
 constexpr double PEAK_DECAY = 0.985; // per window
 // For louderNotes(): above the highest level of the last windows by this
 // much. A note that dips and comes back does not get there.
@@ -504,6 +508,18 @@ std::vector<NoteOctave> NoteDetector::struckNotes(std::span<const std::int16_t> 
          }
          return std::max(MIN_STRUCK_RISE, STRUCK_RELATIVE_RISE * largest);
       };
+      // The loudest that any semitone is or was lately: a string that is
+      // let go, or a finger on it, makes rises that are nothing beside the
+      // notes that ring.
+      double loudest_lately = 0.0;
+      for (int bin = 0; bin < ANALYSED_BIN_COUNT; ++bin)
+      {
+         loudest_lately = std::max(loudest_lately, powers.at(bin));
+         for (const std::vector<double>& levels : m_recent_levels)
+         {
+            loudest_lately = std::max(loudest_lately, levels.at(bin));
+         }
+      }
       const auto is_harmonic = [&](int bin) {
          return std::ranges::any_of(BELOW_A_HARMONIC, [&](int offset) {
             const int source = bin - offset;
@@ -540,6 +556,7 @@ std::vector<NoteOctave> NoteDetector::struckNotes(std::span<const std::int16_t> 
          // Twice in a row: the semitone beside a note that was struck can
          // look like one for a window.
          const bool looks_struck = rise(bin) >= threshold(bin) and stands_out(bin)
+            and rise(bin) >= STRUCK_RINGING_SHARE * loudest_lately
             and powers.at(bin) >= STRUCK_AGAIN_SHARE * m_peaks.at(bin)
             and not is_harmonic(bin);
          stroke.seen = looks_struck ? stroke.seen + 1 : 0;

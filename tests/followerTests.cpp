@@ -209,8 +209,11 @@ TEST_CASE("a melody is followed at several speeds")
    {
       CAPTURE(seconds);
       const Outcome outcome = follow(SCALE, perform(strokesFor(SCALE, seconds)));
-      CHECK(outcome.finished);
-      // Played fast, a note may be passed over.
+      CAPTURE(outcome.reached);
+      // Played fast, a note may not be heard. The place is found again after
+      // it, except within the last three steps: there are no three more to
+      // show where the player is.
+      CHECK((outcome.finished or (seconds < 0.5 and outcome.reached > std::ssize(SCALE) - 3)));
       CHECK(outcome.missed <= (seconds < 0.5 ? 1 : 0));
    }
 }

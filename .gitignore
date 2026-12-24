@@ -4,3 +4,9 @@ build
 build-windows
 .cache
 compile_commands.json
+
+# Recordings of real playing for tests/checkRecordings.cmake, and the pieces played
+tests/recordings/*/*.wav
+tests/recordings/*/*.raw
+tests/recordings/*/*.actual
+tests/recordings/*/piece.musicxml

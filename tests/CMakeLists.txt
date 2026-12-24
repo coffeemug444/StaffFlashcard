@@ -28,3 +28,13 @@ target_compile_definitions(flashcard_tests PRIVATE
     SAMPLE_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/samples")
 
 add_test(NAME flashcard_tests COMMAND flashcard_tests)
+
+# Real playing, followed as the app would. The recordings are large and are
+# not in the repository; without them this is skipped. See checkRecordings.cmake.
+add_test(NAME follower_recordings
+    COMMAND ${CMAKE_COMMAND}
+        -DTOOL=$<TARGET_FILE:follow-recording>
+        -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/recordings
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/checkRecordings.cmake)
+set_tests_properties(follower_recordings PROPERTIES
+    SKIP_REGULAR_EXPRESSION "No recordings in")

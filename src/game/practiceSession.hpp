@@ -63,8 +63,9 @@ public:
    //
    // A piece is followed instead of tested: the detections are the notes that
    // were struck. Half of the notes of the current step, struck together, move
-   // on to the next. A note of the next step moves on to that one, and the
-   // step that was left out counts as a mistake. Nothing else moves.
+   // on to the next. Three steps in a row that are heard further on move on
+   // to there, and the steps that were left out count as mistakes. Nothing
+   // else moves.
    // louder: while following a piece, the notes that got louder, struck or
    // not.
    bool handleDetection(

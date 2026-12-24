@@ -36,6 +36,9 @@ constexpr int FOLLOW_TRAIL_LENGTH = 3;
 constexpr std::array<int, 4> HARMONICS_ABOVE = {12, 19, 24, 28};
 // How long a note that was played is taken to ring on.
 constexpr auto FOLLOW_RINGING = 1500ms;
+// How long after one step of a trail the next one may come: longer, so that
+// the place is also found again when the piece is played slowly.
+constexpr auto FOLLOW_TRAIL_GAP = 2500ms;
 
 constexpr auto SPRINT_COUNTDOWN = 3s;
 constexpr auto SPRINT_DURATION = 60s;
@@ -216,41 +219,28 @@ bool PracticeSession::followPiece(std::span<const NoteOctave> struck, TimePoint 
       }
       return true;
    }
-   // The player has gone on without this step, or it was too quiet to hear:
-   // a note of the next step, and then one of the step after it, show that.
    // What belongs to this step says nothing about the next ones.
    std::erase_if(pitches, [&](int pitch) {
       return std::ranges::contains(pitchSet(target()), pitch);
    });
-   const auto struck_in = [&](std::size_t ahead) {
-      return m_queue.size() > ahead
-         and std::ranges::any_of(m_queue[ahead].notes, [&](const SpelledNote& note) {
-               return std::ranges::contains(pitches, noteOctaveIndex(note.note));
-            });
-   };
-   // Not at once, though: that is the other note of the same chord.
-   const auto since_doubt = now - m_doubt_time;
-   if (m_next_doubted and since_doubt >= FOLLOW_SETTLE and since_doubt < FOLLOW_RINGING
-       and struck_in(2))
+   // A note of the next step is remembered for a moment: if this step is
+   // heard right after it, the two were played together, see above. It does
+   // not move on by itself, and neither does a note of the step after it:
+   // only a trail of three steps does, see findPlace().
+   const bool next_struck = m_queue.size() > 1
+      and std::ranges::any_of(m_queue[1].notes, [&](const SpelledNote& note) {
+            return std::ranges::contains(pitches, noteOctaveIndex(note.note));
+         });
+   if (next_struck)
    {
-      leaveStep(now, true);
-      leaveStep(now, false);
-      return hearStep(pitches, now) ? leaveStep(now, false) or true : true;
+      if (not m_next_doubted or now - m_doubt_time >= FOLLOW_RINGING)
+      {
+         m_next_doubted = true;
+         m_doubt_time = now;
+         m_doubt_pitches.clear();
+      }
+      m_doubt_pitches.insert(m_doubt_pitches.end(), pitches.begin(), pitches.end());
    }
-   if (not struck_in(1))
-   {
-      return findPlace(pitches, now);
-   }
-   // One note is not enough to go on without a step: a wrong note may be the
-   // one that comes next, and a note that was played a moment ago gets louder
-   // now and then while it rings.
-   if (not m_next_doubted or since_doubt >= FOLLOW_RINGING)
-   {
-      m_next_doubted = true;
-      m_doubt_time = now;
-      m_doubt_pitches.clear();
-   }
-   m_doubt_pitches.insert(m_doubt_pitches.end(), pitches.begin(), pitches.end());
    return findPlace(pitches, now);
 }
 
@@ -263,7 +253,7 @@ bool PracticeSession::findPlace(std::span<const int> pitches, TimePoint now)
    const std::size_t current = m_next_step - m_queue.size();
    const std::size_t last = std::min(current + FOLLOW_SEARCH_STEPS, piece.steps.size() - 1);
    std::erase_if(m_trails, [&](const Trail& trail) {
-      return trail.step <= current or now - trail.time >= FOLLOW_RINGING;
+      return trail.step <= current or now - trail.time >= FOLLOW_TRAIL_GAP;
    });
    const auto trail_to = [&](std::size_t step) {
       return std::ranges::find(m_trails, step, &Trail::step);

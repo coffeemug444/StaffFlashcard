@@ -130,7 +130,7 @@ TEST_CASE("the other notes of a chord do not count for the step after it")
    CHECK(missed(session) == 0);
 }
 
-TEST_CASE("the next step and the one after it move on without a step")
+TEST_CASE("only three steps in a row move on without a step")
 {
    PracticeHistory history;
    PracticeSession session{1, history};
@@ -146,17 +146,19 @@ TEST_CASE("the next step and the one after it move on without a step")
    CHECK(session.ghostNotes().empty());
    CHECK(session.feedback() == PracticeSession::Feedback::NONE);
 
-   // One note of the next step is not enough: it may be a wrong note.
+   // One note of the next step is not enough: it may be a wrong note. Nor
+   // is the step after it as well: a figure that comes round again has both.
    CHECK_FALSE(strike(session, {LOW_B}, now));
    CHECK_FALSE(strike(session, {LOW_B}, now));
+   CHECK_FALSE(strike(session, {F_SHARP}, now));
    CHECK(session.target() == std::vector{LOW_A});
-   CHECK(strike(session, {F_SHARP}, now));
-   CHECK(session.target() == std::vector{high_d});
+   CHECK(strike(session, {high_d}, now));
+   CHECK(session.target() == std::vector{LOW_A});
+   CHECK(session.detail() == "5 of 5");
    // The step that was left out is the mistake.
-   REQUIRE(session.answers().size() == 3);
+   REQUIRE(session.answers().size() == 4);
    CHECK(session.answers().at(0).mistake);
-   CHECK_FALSE(session.answers().at(1).mistake);
-   CHECK_FALSE(session.answers().at(2).mistake);
+   CHECK(missed(session) == 1);
 }
 
 TEST_CASE("three steps in a row further on find the place again")
@@ -191,7 +193,7 @@ TEST_CASE("three steps in a row further on find the place again")
       CHECK_FALSE(strike(session, {F_SHARP, high_d, high_e}, now));
       CHECK_FALSE(strike(session, {F_SHARP}, now));
       CHECK_FALSE(strike(session, {high_d}, now));
-      CHECK_FALSE(strike(session, {high_e}, now, 2000ms));
+      CHECK_FALSE(strike(session, {high_e}, now, 3000ms));
       CHECK_FALSE(strike(session, {high_d}, now));
       CHECK_FALSE(strike(session, {F_SHARP}, now));
       CHECK_FALSE(strike(session, {high_g}, now));
@@ -217,25 +219,12 @@ TEST_CASE("a note of the next step does not move on by itself")
       CHECK(strike(session, {LOW_B}, now));
       CHECK(missed(session) == 0);
    }
-   SUBCASE("but with a note of the step after it")
+   SUBCASE("nor with a note of the step after it")
    {
       CHECK_FALSE(strike(session, {LOW_A}, now));
-      CHECK(strike(session, {F_SHARP}, now));
+      CHECK_FALSE(strike(session, {F_SHARP}, now));
       CHECK(session.target() == std::vector{LOW_B});
-      CHECK(session.detail() == "5 of 6");
-      CHECK(missed(session) == 1);
-   }
-   SUBCASE("unless that is the other note of one stroke")
-   {
-      CHECK_FALSE(strike(session, {LOW_A}, now));
-      CHECK_FALSE(strike(session, {F_SHARP}, now, 50ms));
-      CHECK(session.target() == std::vector{LOW_B});
-   }
-   SUBCASE("or comes too long after it")
-   {
-      CHECK_FALSE(strike(session, {LOW_A}, now));
-      CHECK_FALSE(strike(session, {F_SHARP}, now, 2s));
-      CHECK(session.target() == std::vector{LOW_B});
+      CHECK(missed(session) == 0);
    }
 }
 
