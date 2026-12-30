@@ -10,6 +10,7 @@ add_executable(flashcard_tests
     attackDetectorTests.cpp
     fingeringTests.cpp
     followerTests.cpp
+    inputGainTests.cpp
     main.cpp
     musicTests.cpp
     musicXmlTests.cpp

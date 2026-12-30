@@ -61,6 +61,7 @@ endif()
 add_library(flashcard_core STATIC
     src/audio/attackDetector.cpp
     src/audio/detectionChannel.cpp
+    src/audio/inputGain.cpp
     src/audio/noteDetector.cpp
     src/audio/pitch.cpp
     src/audio/windowStream.cpp

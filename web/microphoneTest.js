@@ -16,6 +16,7 @@ const listener = new flashcard.Listener();
 
 let microphone = null;
 let recording = []; // everything heard since the start, as the detector got it
+let loudest = 0; // of these samples
 
 function showMessage(text) {
   element("message").textContent = text;
@@ -31,6 +32,10 @@ function showLevel(samples) {
   }
   const level = 10 * Math.log10(sum / samples.length / LOUDEST ** 2);
   element("level").value = Math.max(-60, level);
+  if (peak > loudest) {
+    loudest = peak;
+    element("loudest").textContent = `${(20 * Math.log10(peak / LOUDEST)).toFixed(0)} dB`;
+  }
   if (peak >= LOUDEST) {
     element("clipped").hidden = false; // until the next start
   }
@@ -67,7 +72,15 @@ async function showInputs(chosen) {
   }
 }
 
-function hear(samples) {
+function toInt16(samples) {
+  return Int16Array.from(samples, (sample) =>
+    Math.max(-32768, Math.min(32767, Math.round(sample * 32768))),
+  );
+}
+
+// Unlike the drills, this shows the input as it is, however quiet.
+function hear(heard) {
+  const samples = toInt16(heard);
   recording.push(samples);
   showLevel(samples);
   for (const { seconds, sounding, struck } of listener.hear(samples)) {
@@ -80,6 +93,8 @@ function hear(samples) {
 
 async function start() {
   recording = [];
+  loudest = 0;
+  element("loudest").textContent = "–";
   listener.reset();
   element("struck").replaceChildren();
   element("clipped").hidden = true;

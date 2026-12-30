@@ -164,6 +164,7 @@ async function openInput(deviceId) {
     onSamples: hear,
     onLost: () => finish("The input was disconnected."),
   });
+  practice.changeInput();
   localStorage.setItem(INPUT_KEY, microphone.name);
   const inputs = await listInputs();
   element("input").replaceChildren(
@@ -207,14 +208,13 @@ function hear(samples) {
     return;
   }
   const now = performance.now();
-  const power = samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length;
-  const level = Math.max(-60, 10 * Math.log10(power / 32768 ** 2));
+  if (practice.hear(samples, now)) {
+    save();
+  }
+  const level = practice.level();
   element("level").value = level;
   if (level > SILENCE) {
     lastSound = now;
-  }
-  if (practice.hear(samples, now)) {
-    save();
   }
 }
 

@@ -22,8 +22,8 @@ export async function listInputs() {
 }
 
 // Listens to an input, or to the default one without a `deviceId`. Calls
-// `onSamples` with blocks of 16-bit mono samples at `sampleRate`, and `onLost`
-// if the input goes away.
+// `onSamples` with blocks of mono samples between -1 and 1 at `sampleRate`, and
+// `onLost` if the input goes away.
 export async function openMicrophone({ deviceId, sampleRate, onSamples, onLost }) {
   if (!navigator.mediaDevices) {
     throw new Error("Browsers only let a page listen over https, or on localhost.");
@@ -54,7 +54,7 @@ export async function openMicrophone({ deviceId, sampleRate, onSamples, onLost }
       channelCount: 1,
       channelCountMode: "explicit",
     });
-    capture.port.onmessage = ({ data }) => onSamples(toInt16(data));
+    capture.port.onmessage = ({ data }) => onSamples(data);
     context.createMediaStreamSource(stream).connect(capture);
     // It plays nothing, but some browsers only run what leads to the speakers.
     capture.connect(context.destination);
@@ -73,10 +73,4 @@ export async function openMicrophone({ deviceId, sampleRate, onSamples, onLost }
     processing: Object.fromEntries(PROCESSING.map((name) => [name, settings[name]])),
     close,
   };
-}
-
-function toInt16(samples) {
-  return Int16Array.from(samples, (sample) =>
-    Math.max(-32768, Math.min(32767, Math.round(sample * 32768))),
-  );
 }

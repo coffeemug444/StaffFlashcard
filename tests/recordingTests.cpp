@@ -1,3 +1,4 @@
+#include "audio/inputGain.hpp"
 #include "audio/noteDetector.hpp"
 #include "audio/pitch.hpp"
 #include "music/fretboard.hpp"
@@ -122,6 +123,62 @@ bool completesTarget(
 }
 
 } // namespace
+
+// A microphone that hears only this much of the sound, with the gain that the
+// web app gives it. It starts with a second of its noise.
+std::vector<std::int16_t> throughQuietMicrophone(
+   std::span<const std::int16_t> recording, double share)
+{
+   constexpr double NOISE = 0.0002;
+   constexpr std::size_t BLOCK_SAMPLES = 1024;
+   constexpr std::size_t LEAD = NoteDetector::SAMPLE_RATE / BLOCK_SAMPLES * BLOCK_SAMPLES;
+   std::vector<float> heard;
+   std::uint32_t random = 1;
+   for (std::size_t i = 0; i < LEAD + recording.size(); ++i)
+   {
+      random = (random * 1664525U) + 1013904223U;
+      const double noise = NOISE * ((static_cast<double>(random >> 8U) / 8388608.0) - 1.0);
+      const double sound = i < LEAD ? 0.0 : static_cast<double>(recording[i - LEAD]) / 32768.0;
+      heard.push_back(static_cast<float>(share * (sound + noise)));
+   }
+   InputGain gain;
+   std::vector<std::int16_t> out;
+   for (std::size_t start = 0; start < heard.size(); start += BLOCK_SAMPLES)
+   {
+      const std::size_t count = std::min(BLOCK_SAMPLES, heard.size() - start);
+      const std::vector<std::int16_t> block =
+         gain.amplify(std::span{heard}.subspan(start, count));
+      out.insert(out.end(), block.begin(), block.end());
+   }
+   out.erase(out.begin(), out.begin() + static_cast<std::ptrdiff_t>(LEAD));
+   return out;
+}
+
+TEST_CASE("a quiet microphone hears the same notes")
+{
+   constexpr double SHARE = 0.02; // 34 dB
+   int heard_without_gain = 0;
+   for (int string = 0; string < STRING_COUNT; ++string)
+   {
+      for (int fret = 0; fret < FRETS_PER_STRING; ++fret)
+      {
+         const Fingering fingering{.string = string, .fret = fret};
+         const std::vector<NoteOctave> notes = notesOf({fingering});
+         const std::vector<std::int16_t> samples = loadSample(fingering);
+         CAPTURE(string);
+         CAPTURE(fret);
+         CHECK(completesTarget(throughQuietMicrophone(samples, SHARE), notes));
+
+         std::vector<std::int16_t> quiet;
+         for (const std::int16_t sample : samples)
+         {
+            quiet.push_back(static_cast<std::int16_t>(std::lround(SHARE * sample)));
+         }
+         heard_without_gain += completesTarget(quiet, notes) ? 1 : 0;
+      }
+   }
+   CHECK(heard_without_gain == 0);
+}
 
 TEST_CASE("every recorded fret is recognised")
 {

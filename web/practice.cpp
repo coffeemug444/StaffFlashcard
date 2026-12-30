@@ -1,3 +1,4 @@
+#include "audio/inputGain.hpp"
 #include "game/practiceHistory.hpp"
 #include "game/practiceSelection.hpp"
 #include "game/practiceSession.hpp"
@@ -17,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <iterator>
 #include <optional>
@@ -419,13 +421,30 @@ public:
       return true;
    }
 
-   // Takes 16-bit mono samples at SAMPLE_RATE. Returns whether that answered
-   // the target.
+   // Another input was opened, which may be louder or quieter.
+   void changeInput()
+   {
+      m_gain.reset();
+      m_listener.reset();
+   }
+
+   // Takes mono samples between -1 and 1 at SAMPLE_RATE. Returns whether that
+   // answered the target.
    bool hear(const val& samples, double now)
    {
-      const auto heard = emscripten::convertJSArrayToNumberVector<std::int16_t>(samples);
+      const std::vector<std::int16_t> heard =
+         m_gain.amplify(emscripten::convertJSArrayToNumberVector<float>(samples));
+      double sum = 0.0;
+      for (const double sample : heard)
+      {
+         sum += sample * sample;
+      }
+      m_level = std::sqrt(sum / std::max(1.0, static_cast<double>(heard.size())));
       return m_listener.hear(heard, timePoint(now));
    }
+
+   // How loud the last samples were once amplified, in decibels below full scale.
+   double level() const { return 20.0 * std::log10(std::max(m_level, 1.0) / 32768.0); }
 
    // Counts as hearing the right note once.
    bool cheat(double now) { return m_session.cheat(timePoint(now)); }
@@ -574,6 +593,8 @@ private:
    PracticeHistory m_history;
    PracticeSession m_session;
    SessionListener m_listener;
+   InputGain m_gain;
+   double m_level{0.0};
    std::string m_exercise_name;
 };
 
@@ -616,7 +637,9 @@ EMSCRIPTEN_BINDINGS(practice)
       .function("choose", &Practice::choose)
       .function("preview", &Practice::preview)
       .function("start", &Practice::start)
+      .function("changeInput", &Practice::changeInput)
       .function("hear", &Practice::hear)
+      .function("level", &Practice::level)
       .function("cheat", &Practice::cheat)
       .function("state", &Practice::state)
       .function("finish", &Practice::finish);
