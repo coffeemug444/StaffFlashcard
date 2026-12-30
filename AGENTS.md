@@ -2,17 +2,17 @@
 
 ## Build, test and run
 
-- The app is a web page: the core in C++, compiled to WebAssembly, and an interface in plain HTML, CSS and JavaScript. It replaced a desktop app made with SFML, which could also follow pieces; `d074e3c` is the last commit that has it.
-- Build, from the repo root, with Emscripten (`source ~/.local/share/emsdk/emsdk_env.sh` first): `emcmake cmake -S . -B build-web && cmake --build build-web -j`. There is no native build. Defaults to a Release build.
+- The app is a web page: the core in C++, compiled to WebAssembly, and an interface in plain HTML, CSS and JavaScript.
+- Build, from the repo root, with Emscripten (`source ~/.local/share/emsdk/emsdk_env.sh` first): `emcmake cmake -S . -B build-web && cmake --build build-web -j`. There is no native build: CMake stops without Emscripten. Defaults to a Release build.
 - Tests: `ctest --test-dir build-web --output-on-failure` (doctest, in `tests/`; Node runs them). Disable with `-DBUILD_TESTING=OFF`.
 - CMake fetches doctest via `FetchContent` (network needed on a fresh configure). Requires CMake >= 3.28 and C++23.
 - No globbing: add new `.cpp` files explicitly in `CMakeLists.txt` or `tests/CMakeLists.txt`, and new files of the page in `web/CMakeLists.txt`.
 - `resource/font.ttf` has the musical glyphs; the build copies it to the page as `fonts/music.ttf`.
 - `-DSTAFF_AUDIO_DEBUG=ON` logs note detection to the console.
 - The page is built in `build-web/web`. Serve that folder, e.g. `python3 -m http.server --bind 127.0.0.1 -d build-web/web`: browsers only allow the microphone on `localhost` or over https.
-- `tools/deploy_web.sh` builds and tests the web app and copies it to the server with `rsync`; `--dry-run` only lists what would be copied. The server is named in `deploy.conf`, which git ignores: the repository is public. This publishes, so only run it when asked to.
+- `tools/deploy_web.sh` builds and tests the web app and copies it to the server with `rsync`; `--dry-run` builds and tests too, but only lists what would be copied. The server is named in `deploy.conf`, which git ignores: the repository is public. This publishes, so only run it when asked to.
 - `.clang-tidy` exists but is not wired into CMake. There is no formatter config.
-- The page and real audio are not covered by tests; check them in a browser with a microphone.
+- The tests only cover the core, also with recorded guitar notes: `tests/samples/N.wav` is fret N % 13 of string N / 13, counted from the low E. The page is not covered: check it in a browser with a microphone, or with Playwright and a stand-in for `getUserMedia` that plays the samples the session asks for.
 
 ## Layout and runtime flow
 
@@ -24,19 +24,19 @@ Core:
 - `src/audio/pitch`: the tuner's pitch measurement (autocorrelation). Unlike `noteDetector` it works for strings that are far out of tune.
 - `src/audio/attackDetector`: notices a struck string by a rise of the level between 50 ms blocks.
 - `src/audio/windowStream`: cuts the sound into windows, one for every 50 ms.
-- `src/game/`: `exercise` (what to practise, notes or chords; intervals are chords of two notes), `practiceSelection` (setup choices, their saved format, and building an exercise), `practiceSession` (the rules: random choice, a queue of the next single notes to read ahead, 500 ms timeout after each target, 3 consecutive correct guesses to advance, 3 consecutive detections of one wrong note for a mistake, feedback, when to reveal the places to play), `sessionListener` (analyses the sound for the session), `practiceHistory` (answer times and mistake rates, and the weights that make slow items come up more often), `settings`, `savedData` (the text that holds everything kept between visits, as the sections `[settings]`, `[selection]` and `[history]`). Time and the random seed are passed in.
+- `src/audio/inputGain`: amplifies a quiet input for the drills and the tuner, before the samples are rounded to 16 bits: with the browser's own gain turned off, a phone's microphone is so quiet that the detector, whose limits are fixed levels, takes all of it for silence. It brings the loudest playing to a quarter of full scale and keeps the background noise below what counts as silence.
+- `src/game/`: `exercise` (what to practise, notes or chords; intervals are chords of two notes), `practiceSelection` (setup choices, their saved format, and building an exercise), `practiceSession` (the rules: random choice, a queue of the next single notes to read ahead, 500 ms timeout after each target, 3 consecutive correct guesses to advance, 3 consecutive detections of one wrong note for a mistake, feedback, when to reveal the places to play), `sessionListener` (analyses the sound for the session), `practiceHistory` (answer times and mistake rates, and the weights that make slow or often mistaken items come up more often), `settings`, `savedData` (the text that holds everything kept between visits, as the sections `[settings]`, `[selection]` and `[history]`). Time and the random seed are passed in.
 
-Web (`web/`): plain HTML, CSS and JavaScript modules, without a framework or a build step. It has the four drills (scales, positions, strings with intervals, chords), the tuner, and a page that tests the microphone (`microphoneTest.html`). Pieces, importing scans, freeplay, sprints, the summary after practising and the progress screen of the desktop app were left out on purpose, to keep it simple: do not bring them back.
-- `practice.cpp` (Embind) is everything the page needs of the core: `Practice` holds the choices, the history and the running session, and says what to show. Keep rules out of the JavaScript. It keeps its data as the text of a `SavedData`, which the page puts in `localStorage`.
+Web (`web/`): plain HTML, CSS and JavaScript modules, without a framework or a build step. It has the four drills (scales, positions, strings with intervals, chords), the tuner, and a page that tests the microphone (`microphoneTest.html`, which nothing links to). That is all on purpose, to keep it simple. The desktop app that it replaced, last in `d074e3c`, also had pieces, importing scans, freeplay, sprints, a summary after practising and a progress screen: do not bring them back.
+- `practice.cpp` (Embind) is everything the page needs of the core: `Practice` holds the settings, the choices, the history, the running session and the tuner's measurement, and says what to show. Keep rules out of the JavaScript. It keeps its data as the text of a `SavedData`, which the page puts in `localStorage`.
 - `app.js` has the three screens: the setup, the practice and the tuner. The staff (`staff.js`) and the neck (`neck.js`) are the same two drawings on the first two and must not move when the screen changes (on a phone they may): the setup shows on them what the choices cover, the practice what to play and where. On the tuner its scale (`tuner.js`) takes the place of the staff, and the neck shows which string is tuned. They are SVG in pixels, drawn anew when their size changes, and coloured by the CSS variables of `style.css`, which has both themes.
-- Finishing goes straight back to the setup. The answer times are still kept, only to ask for slow notes more often.
-- `listener.cpp` is what the microphone test sees of the core: it is given samples and returns the note that a drill would hear in each window. It gets the input as it is, without the gain below.
-- `src/audio/inputGain` (core) amplifies a quiet input for the drills and the tuner, before the samples are rounded to 16 bits: with the browser's own gain turned off, a phone's microphone is so quiet that the detector, whose limits are fixed levels, takes all of it for silence. It brings the loudest playing to a quarter of full scale and keeps the background noise below what counts as silence.
+- Finishing goes straight back to the setup. The history is not shown anywhere: it only decides what is asked more often.
+- `listener.cpp` is what the microphone test sees of the core: it is given samples and returns the note that a drill would hear in each window. It gets the input as it is, without `inputGain`.
 - `microphone.js` opens an input with the browser's sound processing turned off and says whether it really is; `captureWorklet.js` runs on the audio thread and only passes the samples on. The browser converts them to 44.1 kHz.
-- With that processing off, Firefox hears what the desktop app heard. With it on, Chromium clipped a recording. Safari and phones are untested.
+- With that processing off, a recording from Firefox was as good as one made without a browser. With it on, Chromium clipped one. Safari is untested.
 - `microphoneTest.js`: the recording it saves is exactly what the detector was given.
 
-Keys: `Enter` starts from the setup, or cheats while practising (counts as one correct guess), `Backspace` goes back to the setup, `1`-`4` and the left and right arrows choose the drill, `T` opens and closes the tuner and `L` switches the theme.
+Keys: `Enter` starts from the setup, or cheats while practising (counts as one correct guess), unless a button has the focus, which it then presses; `Backspace` goes back to the setup, `1`-`4` and the left and right arrows choose the drill, `T` opens and closes the tuner and `L` switches the theme.
 
 ## Gotchas
 
@@ -46,12 +46,10 @@ Keys: `Enter` starts from the setup, or cheats while practising (counts as one c
 - `spellNoteInKey()` respells a heard pitch; `spellInKey()` keeps a written note's spelling. Scale notes need the second (B# in C# harmonic minor must not become C natural).
 - `Note` groups enharmonic spellings in flat/natural/sharp triplets, and `letterIndex()`, `getModifier()` and `makeNote()` rely on that order. Compare pitches with `toneIndex()` (0..11, A = 0) or `noteOctaveIndex()` (semitones above the open low E), never with enum values.
 - Octaves run from E to D#, so `{Eb, 1}` and `{Ds, 0}` are the same pitch.
-- `ROOT_NOTES` spellings are chosen so that every scale needs at most single accidentals; the tests check this. Chords may respell their root for the same reason (e.g. B# diminished 7th).
-- The `[selection]` section stores indices into `ROOT_NOTES`, `SCALES`, `FRET_POSITION_NAMES`, `STRING_NAMES`, `INTERVALS` and `allChordQualities()`, and the values of `PracticeMode`. Reordering any of them changes the meaning of what browsers have saved; appending is safe. `PracticeMode` 4 to 6 were used by the desktop app.
-- Scales are spelled from `rootForKey()`, not from the `ROOT_NOTES` entry itself, because some modes need the other spelling of the root.
+- `ROOT_NOTES` spellings are chosen so that major, minor and both pentatonic scales never need a double sharp or flat. Some modes would (C# Lydian, Ab Phrygian), so scales are spelled from `rootForKey()`, not from the `ROOT_NOTES` entry itself; the tests check that this works for every root. Chords and intervals may respell their root for the same reason (e.g. B# diminished 7th).
+- The `[selection]` section stores indices into `ROOT_NOTES`, `SCALES`, `FRET_POSITION_NAMES`, `STRING_NAMES`, `INTERVALS` and `allChordQualities()`, and the values of `PracticeMode`. Reordering any of them changes the meaning of what browsers have saved; appending is safe.
 - Low semitones are only about one DFT bin apart, so a low note leaks into its neighbours; `windowLeakage()` accounts for that when looking for extra chord notes.
-- A target that equals the previous one is not answered while the previous one rings on: only after an attack, a pause of 500 ms or other notes. `cheat()` skips this.
+- A single note that equals the previous one is not answered while the previous one rings on: only after an attack, a pause of 500 ms or other notes. `cheat()` skips this.
 - Without advanced mode (`Settings::advanced`, off by default) only the first `BASIC_SCALE_COUNT` scales and the first `BASIC_CHORD_QUALITY_COUNT` chord qualities are offered, so what is basic must come first in `SCALES` and `allChordQualities()`. The page then hides the other buttons, and `removeAdvancedChoices()` deselects them.
-- The web page is not covered by tests. It was checked with Playwright: a stand-in for `getUserMedia` played the notes of `tests/samples` that the session asked for.
-- In WebAssembly `size_t` has 32 bits: a count of samples times a million overflows. The random distributions of its standard library also choose differently, so tests must not rely on what a seed gives.
+- In WebAssembly `size_t` has 32 bits: a count of samples times a million overflows. What a seed gives depends on the standard library, so tests must not rely on it.
 - `bs_assert` from `src/bs_assert.hpp` throws `std::logic_error` on failure and is not disabled by `NDEBUG`.
