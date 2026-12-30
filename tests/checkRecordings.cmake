@@ -6,6 +6,7 @@
 # recording a .expected file with the output of `follow-recording --all`.
 # With -DUPDATE=ON the .expected files are written instead of compared: do that
 # after a change to the follower that was checked by reading the new output.
+# RUNNER is what runs TOOL, if it cannot run by itself: Node, for the web build.
 
 file(GLOB pieces "${DIR}/*/piece.musicxml")
 set(checked 0)
@@ -17,7 +18,7 @@ foreach(piece IN LISTS pieces)
         get_filename_component(name "${recording}" NAME_WE)
         set(expected "${folder}/${name}.expected")
         execute_process(
-            COMMAND "${TOOL}" --all "${piece}" "${recording}"
+            COMMAND ${RUNNER} "${TOOL}" --all "${piece}" "${recording}"
             OUTPUT_VARIABLE output
             RESULT_VARIABLE result)
         if(NOT result EQUAL 0)

@@ -22,8 +22,12 @@ add_executable(flashcard_tests
     progressTests.cpp
     recordingTests.cpp
     savedFilesTests.cpp
-    settingsTests.cpp)
+    settingsTests.cpp
+    windowStreamTests.cpp)
 target_link_libraries(flashcard_tests PRIVATE flashcard_core doctest::doctest)
+if(EMSCRIPTEN)
+    target_link_options(flashcard_tests PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1)
+endif()
 
 target_compile_definitions(flashcard_tests PRIVATE
     SAMPLE_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/samples")
@@ -35,6 +39,7 @@ add_test(NAME flashcard_tests COMMAND flashcard_tests)
 add_test(NAME follower_recordings
     COMMAND ${CMAKE_COMMAND}
         -DTOOL=$<TARGET_FILE:follow-recording>
+        "-DRUNNER=${CMAKE_CROSSCOMPILING_EMULATOR}"
         -DDIR=${CMAKE_CURRENT_SOURCE_DIR}/recordings
         -P ${CMAKE_CURRENT_SOURCE_DIR}/checkRecordings.cmake)
 set_tests_properties(follower_recordings PROPERTIES

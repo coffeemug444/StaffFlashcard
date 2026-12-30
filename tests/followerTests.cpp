@@ -163,7 +163,7 @@ Outcome follow(const Steps& steps, const std::vector<std::int16_t>& recording)
    {
       const auto now = start
          + std::chrono::microseconds{
-            (begin + NoteDetector::WINDOW_SAMPLES) * 1'000'000 / SAMPLE_RATE};
+            std::uint64_t{begin + NoteDetector::WINDOW_SAMPLES} * 1'000'000 / SAMPLE_RATE};
       if (session.phase(now) != PracticeSession::Phase::PLAYING)
       {
          break;

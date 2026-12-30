@@ -273,7 +273,8 @@ TEST_CASE("the previous note is not a mistake while it rings on")
    }
    SUBCASE("playing it again after another wrong note is")
    {
-      const std::vector<NoteOctave> other = {{Note::Fs, 2}};
+      // Above the first position, so it is never the next note.
+      const std::vector<NoteOctave> other = {{Note::E, 3}};
       for (int i = 0; i < 3; ++i)
       {
          now += 50ms;

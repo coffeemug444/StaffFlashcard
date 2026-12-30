@@ -20,23 +20,32 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(FetchContent)
 
-# The freetype bundled with SFML for Windows builds predates CMake 4.
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-FetchContent_Declare(SFML
-    GIT_REPOSITORY https://github.com/SFML/SFML.git
-    GIT_TAG 3.0.0
-    GIT_SHALLOW ON
-    EXCLUDE_FROM_ALL
-    SYSTEM)
-FetchContent_MakeAvailable(SFML)
-unset(CMAKE_POLICY_VERSION_MINIMUM)
+if(NOT EMSCRIPTEN)
+    # The freetype bundled with SFML for Windows builds predates CMake 4.
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    FetchContent_Declare(SFML
+        GIT_REPOSITORY https://github.com/SFML/SFML.git
+        GIT_TAG 3.0.0
+        GIT_SHALLOW ON
+        EXCLUDE_FROM_ALL
+        SYSTEM)
+    FetchContent_MakeAvailable(SFML)
+    unset(CMAKE_POLICY_VERSION_MINIMUM)
+endif()
 
 add_library(flashcard_options INTERFACE)
 if(MSVC)
     target_compile_options(flashcard_options INTERFACE /W4)
 else()
     target_compile_options(flashcard_options INTERFACE
-        -Wall -Wextra -Wpedantic $<$<CONFIG:Release>:-O3> -march=x86-64 -mtune=generic)
+        -Wall -Wextra -Wpedantic $<$<CONFIG:Release>:-O3>)
+    if(EMSCRIPTEN)
+        target_compile_options(flashcard_options INTERFACE -fwasm-exceptions)
+        target_link_options(flashcard_options INTERFACE
+            -fwasm-exceptions -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1MB)
+    else()
+        target_compile_options(flashcard_options INTERFACE -march=x86-64 -mtune=generic)
+    endif()
     if(STAFF_PROFILING)
         target_compile_options(flashcard_options INTERFACE -pg)
         target_link_options(flashcard_options INTERFACE -pg)
@@ -54,6 +63,7 @@ add_library(flashcard_core STATIC
     src/audio/detectionChannel.cpp
     src/audio/noteDetector.cpp
     src/audio/pitch.cpp
+    src/audio/windowStream.cpp
     src/game/practiceHistory.cpp
     src/game/practiceSelection.cpp
     src/game/practiceSession.cpp
@@ -74,62 +84,70 @@ if(STAFF_AUDIO_DEBUG)
     target_compile_definitions(flashcard_core PUBLIC STAFF_AUDIO_DEBUG)
 endif()
 
-# The widgets that the screens are made of, with the theme and the helpers for
-# drawing. Of the rest it only knows the names of the themes (game/settings):
-# keep music and practice out of it.
-add_library(flashcard_ui STATIC
-    src/platform/appPaths.cpp
-    src/ui/buttonGroup.cpp
-    src/ui/clickable.cpp
-    src/ui/screen.cpp
-    src/ui/shapes.cpp
-    src/ui/theme.cpp
-    src/ui/tooltip.cpp)
-target_link_libraries(flashcard_ui PUBLIC flashcard_core SFML::Graphics)
-
-add_executable(StaffFlashcard
-    src/main.cpp
-    src/app.cpp
-    src/audio/audioProcessor.cpp
-    src/pieceImporter.cpp
-    src/pieceInfo.cpp
-    src/pieceLibrary.cpp
-    src/platform/process.cpp
-    src/screens/audioSetup.cpp
-    src/screens/homeScreen.cpp
-    src/screens/pieceList.cpp
-    src/screens/practiceScreen.cpp
-    src/screens/progressScreen.cpp
-    src/screens/staffSetup.cpp
-    src/screens/summaryScreen.cpp
-    src/screens/tunerScreen.cpp
-    src/views/fretboardView.cpp
-    src/views/glowTexture.cpp
-    src/views/reactingNotes.cpp
-    src/views/sheetLayout.cpp
-    src/views/sheetView.cpp
-    src/views/staffNotation.cpp
-    src/views/staffView.cpp
-    src/windowIcon.cpp)
-target_link_libraries(StaffFlashcard PRIVATE
-    flashcard_ui flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
-# Only the app and what it needs when it runs go to bin.
-set_target_properties(StaffFlashcard PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-
 # Follows a piece through a recording as the app would; for working on the detection.
 add_executable(follow-recording src/tools/followRecording.cpp)
 target_link_libraries(follow-recording PRIVATE flashcard_core)
 set_target_properties(follow-recording PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
-
-if(WIN32)
-    set_target_properties(StaffFlashcard PROPERTIES WIN32_EXECUTABLE TRUE)
+if(EMSCRIPTEN)
+    # Run by Node, with the files of this computer.
+    target_link_options(follow-recording PRIVATE -sENVIRONMENT=node -sNODERAWFS=1 -sEXIT_RUNTIME=1)
 endif()
 
-# The app's import button runs this.
-configure_file("${CMAKE_SOURCE_DIR}/tools/scan_to_piece.py" "${CMAKE_BINARY_DIR}/bin/scan_to_piece.py" COPYONLY)
-configure_file("${CMAKE_SOURCE_DIR}/resource/font.ttf" "${CMAKE_BINARY_DIR}/bin/font.ttf" COPYONLY)
+if(EMSCRIPTEN)
+    add_subdirectory(web)
+else()
+    # The widgets that the screens are made of, with the theme and the helpers for
+    # drawing. Of the rest it only knows the names of the themes (game/settings):
+    # keep music and practice out of it.
+    add_library(flashcard_ui STATIC
+        src/platform/appPaths.cpp
+        src/ui/buttonGroup.cpp
+        src/ui/clickable.cpp
+        src/ui/screen.cpp
+        src/ui/shapes.cpp
+        src/ui/theme.cpp
+        src/ui/tooltip.cpp)
+    target_link_libraries(flashcard_ui PUBLIC flashcard_core SFML::Graphics)
+
+    add_executable(StaffFlashcard
+        src/main.cpp
+        src/app.cpp
+        src/audio/audioProcessor.cpp
+        src/pieceImporter.cpp
+        src/pieceInfo.cpp
+        src/pieceLibrary.cpp
+        src/platform/process.cpp
+        src/screens/audioSetup.cpp
+        src/screens/homeScreen.cpp
+        src/screens/pieceList.cpp
+        src/screens/practiceScreen.cpp
+        src/screens/progressScreen.cpp
+        src/screens/staffSetup.cpp
+        src/screens/summaryScreen.cpp
+        src/screens/tunerScreen.cpp
+        src/views/fretboardView.cpp
+        src/views/glowTexture.cpp
+        src/views/reactingNotes.cpp
+        src/views/sheetLayout.cpp
+        src/views/sheetView.cpp
+        src/views/staffNotation.cpp
+        src/views/staffView.cpp
+        src/windowIcon.cpp)
+    target_link_libraries(StaffFlashcard PRIVATE
+        flashcard_ui flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
+    # Only the app and what it needs when it runs go to bin.
+    set_target_properties(StaffFlashcard PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+
+    if(WIN32)
+        set_target_properties(StaffFlashcard PROPERTIES WIN32_EXECUTABLE TRUE)
+    endif()
+
+    # The app's import button runs this.
+    configure_file("${CMAKE_SOURCE_DIR}/tools/scan_to_piece.py" "${CMAKE_BINARY_DIR}/bin/scan_to_piece.py" COPYONLY)
+    configure_file("${CMAKE_SOURCE_DIR}/resource/font.ttf" "${CMAKE_BINARY_DIR}/bin/font.ttf" COPYONLY)
+endif()
 
 if(BUILD_TESTING)
     add_subdirectory(tests)
