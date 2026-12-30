@@ -7,16 +7,9 @@
 // Pitch measurement for the tuner. Unlike NoteDetector, it works however far
 // a string is out of tune, but only for one string at a time.
 
-struct PitchReading
-{
-   // In hertz; empty if no clear pitch was heard.
-   std::optional<float> frequency{};
-   // Perceived loudness from 0 to 1.
-   float level{0.f};
-};
-
-// Uses the end of a window of NoteDetector::WINDOW_SAMPLES samples.
-PitchReading measurePitch(std::span<const std::int16_t> window);
+// The pitch in hertz, or nothing if no clear one was heard. Uses the end of a
+// window of NoteDetector::WINDOW_SAMPLES samples.
+std::optional<float> measurePitch(std::span<const std::int16_t> window);
 
 struct StringTuning
 {

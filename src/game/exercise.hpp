@@ -2,7 +2,6 @@
 
 #include "music/chords.hpp"
 #include "music/note.hpp"
-#include "music/piece.hpp"
 #include "music/scales.hpp"
 
 #include <optional>
@@ -35,24 +34,4 @@ struct ChordPractice
    std::string unit{"chord"};
 };
 
-// Shows whatever is played, spelled for the key.
-struct Freeplay
-{
-   std::string name;
-   KeySignature key_signature;
-};
-
-// A piece is played from its first step to its last.
-using Exercise = std::variant<NotePractice, ChordPractice, Freeplay, Piece>;
-
-// How to practise, whatever the exercise is. Freeplay ignores these, and a
-// piece all but the fretboard hint.
-struct PracticeOptions
-{
-   // Answer as many as possible in a minute, without help.
-   bool sprint{false};
-   // Show where to play after a few seconds.
-   bool fretboard_hint{true};
-
-   bool operator==(const PracticeOptions&) const = default;
-};
+using Exercise = std::variant<NotePractice, ChordPractice>;

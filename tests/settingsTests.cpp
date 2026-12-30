@@ -6,25 +6,21 @@
 
 TEST_CASE("settings survive a round trip")
 {
-   for (const ThemeName theme : {ThemeName::NIGHT, ThemeName::PAPER})
+   for (const Settings& settings :
+        {Settings{.theme = ThemeName::PAPER, .fretboard_hint = false, .advanced = true},
+         Settings{.theme = ThemeName::NIGHT, .fretboard_hint = true, .advanced = false}})
    {
-      const Settings settings{
-         .theme = theme, .practice = {.sprint = theme == ThemeName::PAPER, .fretboard_hint = false},
-         .window = theme == ThemeName::PAPER
-            ? std::optional{WindowPlacement{.x = -20, .y = 40, .width = 1280, .height = 800}}
-            : std::nullopt,
-         .fullscreen = theme == ThemeName::PAPER,
-         .advanced = theme == ThemeName::PAPER};
       std::stringstream file;
       writeSettings(file, settings);
       CHECK(readSettings(file) == settings);
    }
 }
 
-TEST_CASE("damaged settings fall back to defaults")
+TEST_CASE("damaged and unknown settings fall back to defaults")
 {
+   // The last three were settings once, and may still be saved.
    std::istringstream file{
-      "theme\nnonsense 4\n\ntheme sepia\nsprint maybe\nwindow 1 2 3\n"
-      "window 0 0 -5 600\nwindow a b c d\nwindow 0 0 99999999 600\nfullscreen yes\nadvanced yes\n"};
+      "theme\nnonsense 4\n\ntheme sepia\nfretboard_hint maybe\nadvanced yes\n"
+      "sprint 1\nfullscreen 1\nwindow 0 0 1280 800\n"};
    CHECK(readSettings(file) == Settings{});
 }

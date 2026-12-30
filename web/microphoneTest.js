@@ -41,14 +41,6 @@ function showLevel(samples) {
   }
 }
 
-function showStruck(seconds, notes) {
-  const time = document.createElement("time");
-  time.textContent = `${seconds.toFixed(2)} s`;
-  const line = document.createElement("li");
-  line.append(time, notes.join(" "));
-  element("struck").prepend(line);
-}
-
 function showProcessing(processing) {
   const lines = Object.entries(PROCESSING_NAMES).flatMap(([key, name]) => {
     const term = document.createElement("dt");
@@ -83,11 +75,8 @@ function hear(heard) {
   const samples = toInt16(heard);
   recording.push(samples);
   showLevel(samples);
-  for (const { seconds, sounding, struck } of listener.hear(samples)) {
-    element("sounding").textContent = sounding.join(" ") || "–";
-    if (struck.length > 0) {
-      showStruck(seconds, struck);
-    }
+  for (const note of listener.hear(samples)) {
+    element("sounding").textContent = note || "–";
   }
 }
 
@@ -96,7 +85,6 @@ async function start() {
   loudest = 0;
   element("loudest").textContent = "–";
   listener.reset();
-  element("struck").replaceChildren();
   element("clipped").hidden = true;
   microphone = await openMicrophone({
     deviceId: element("input").value,

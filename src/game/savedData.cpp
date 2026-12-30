@@ -1,25 +1,13 @@
-#include "savedFiles.hpp"
+#include "savedData.hpp"
 
 #include <algorithm>
-#include <array>
-#include <fstream>
-#include <iostream>
+#include <istream>
 #include <optional>
-#include <sstream>
-#include <system_error>
+#include <ostream>
 #include <utility>
 
 namespace
 {
-
-// The files of older versions, and the sections they became.
-constexpr std::array<std::pair<std::string_view, std::string_view>, 4> OLD_FILES = {{
-   {"settings.dat", saved::SETTINGS},
-   {"saved_device.dat", saved::DEVICE},
-   {"saved_selection.dat", saved::SELECTION},
-   {"practice_history.dat", saved::HISTORY},
-}};
-constexpr std::string_view DEVICE_KEY = "name ";
 
 // The name in a line like "[settings]", or nothing if it is not such a line.
 std::optional<std::string_view> sectionName(std::string_view line)
@@ -102,62 +90,4 @@ void SavedData::set(std::string_view name, std::string_view text)
    {
       m_sections.push_back({.name = std::string{name}, .text = std::move(trimmed)});
    }
-}
-
-SavedData loadSavedData(const std::filesystem::path& path)
-{
-   if (std::ifstream file{path})
-   {
-      return SavedData::read(file);
-   }
-
-   SavedData data;
-   std::vector<std::filesystem::path> old_files;
-   for (const auto& [file_name, section] : OLD_FILES)
-   {
-      const std::filesystem::path old_path = path.parent_path() / file_name;
-      std::ifstream file{old_path};
-      if (not file)
-      {
-         continue;
-      }
-      std::stringstream text;
-      text << file.rdbuf();
-      const bool is_device = section == saved::DEVICE and not text.str().empty();
-      data.set(section, (is_device ? std::string{DEVICE_KEY} : std::string{}) + text.str());
-      old_files.push_back(old_path);
-   }
-   if (not old_files.empty() and saveData(path, data))
-   {
-      for (const std::filesystem::path& old_path : old_files)
-      {
-         std::error_code error;
-         std::filesystem::remove(old_path, error);
-      }
-   }
-   return data;
-}
-
-bool saveData(const std::filesystem::path& path, const SavedData& data)
-{
-   std::filesystem::path temporary = path;
-   temporary += ".tmp";
-   {
-      std::ofstream file{temporary};
-      data.write(file);
-      file.flush();
-      if (not file)
-      {
-         std::cerr << "Could not write " << temporary.string() << '\n';
-         return false;
-      }
-   }
-   std::error_code error;
-   std::filesystem::rename(temporary, path, error);
-   if (error)
-   {
-      std::cerr << "Could not replace " << path.string() << ": " << error.message() << '\n';
-      return false;
-   }
-   return true;
 }

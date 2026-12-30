@@ -1,18 +1,13 @@
 .vscode
-main
 build
-build-windows
 build-web
 .cache
 compile_commands.json
 
-# Recordings of real playing for tests/checkRecordings.cmake, and the pieces played
+# Recordings of real playing, and the pieces played
 tests/recordings/*/*.wav
 tests/recordings/*/*.raw
-tests/recordings/*/*.actual
 tests/recordings/*/piece.musicxml
-
-__pycache__
 
 # Where tools/deploy_web.sh copies the web app
 deploy.conf

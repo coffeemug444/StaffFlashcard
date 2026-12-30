@@ -14,7 +14,7 @@ You need CMake 3.28 or newer, [Emscripten](https://emscripten.org/docs/getting_s
 
 Then open http://localhost:8000. Browsers only allow the microphone on `localhost` or over https.
 
-Run the tests with `ctest --test-dir build-web --output-on-failure`. They can also be built without Emscripten, with a C++23 compiler: `cmake -S . -B build && cmake --build build -j`, and then `ctest --test-dir build --output-on-failure`.
+Run the tests with `ctest --test-dir build-web --output-on-failure`.
 
 # Usage #
 

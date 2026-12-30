@@ -1,4 +1,4 @@
-# The web version, built with Emscripten: the core as a WebAssembly module, and
+# The web app: the core as a WebAssembly module, and
 # the pages beside it. Everything they need ends up in this build folder, which
 # can be served as it is.
 

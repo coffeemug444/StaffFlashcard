@@ -1,6 +1,5 @@
 #pragma once
 
-#include <filesystem>
 #include <iosfwd>
 #include <string>
 #include <string_view>
@@ -40,18 +39,6 @@ private:
 namespace saved
 {
 constexpr std::string_view SETTINGS = "settings";
-// One line: "name ", and then the name of the audio input.
-constexpr std::string_view DEVICE = "device";
 constexpr std::string_view SELECTION = "selection";
 constexpr std::string_view HISTORY = "history";
 } // namespace saved
-
-// Reads the file, or nothing if there is none. Older versions kept each
-// section in a file of its own: if those are there instead, they are read,
-// written as the one file and removed.
-SavedData loadSavedData(const std::filesystem::path& path);
-
-// Writes a new file and then puts it in the place of the old one, so that a
-// crash while writing cannot damage what was saved before. A failure is only
-// logged, and returns false: it is not worth interrupting practice for.
-bool saveData(const std::filesystem::path& path, const SavedData& data);

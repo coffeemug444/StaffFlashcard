@@ -195,36 +195,7 @@ ChordPractice buildIntervalPractice(const PracticeSelection& selection)
    return practice;
 }
 
-Freeplay buildFreeplay(const PracticeSelection& selection)
-{
-   return {
-      .name = scaleName(selection),
-      .key_signature =
-         keySignatureForKey(selectedRoot(selection), SCALES.at(selection.scale.value()).key),
-   };
-}
-
-std::string joinSelected(std::span<const bool> flags, auto label)
-{
-   std::string out;
-   for (std::size_t i = 0; i < flags.size(); ++i)
-   {
-      if (flags[i])
-      {
-         out += (out.empty() ? "" : ", ") + std::string{label(i)};
-      }
-   }
-   return out;
-}
-
 // The file has one "key value..." entry per line; lists hold selected indices.
-
-// The mode a saved value stands for now.
-PracticeMode offeredMode(std::size_t value)
-{
-   const auto mode = static_cast<PracticeMode>(value);
-   return mode == PracticeMode::INTERVALS ? PracticeMode::STRINGS : mode;
-}
 
 void readFlags(std::istream& line, std::span<bool> flags)
 {
@@ -274,32 +245,6 @@ void writeChoice(std::ostream& out, std::string_view key, std::optional<std::siz
 }
 
 } // namespace
-
-PracticeSection sectionOf(PracticeMode mode)
-{
-   return mode == PracticeMode::PIECE or mode == PracticeMode::FREEPLAY
-      ? PracticeSection::PLAY
-      : PracticeSection::DRILL;
-}
-
-std::span<const PracticeMode> modesIn(PracticeSection section)
-{
-   static constexpr std::array DRILLS = {
-      PracticeMode::SCALES, PracticeMode::POSITIONS, PracticeMode::STRINGS,
-      PracticeMode::CHORDS};
-   static constexpr std::array PLAY = {PracticeMode::PIECE, PracticeMode::FREEPLAY};
-   if (section == PracticeSection::DRILL)
-   {
-      return DRILLS;
-   }
-   return PLAY;
-}
-
-void setMode(PracticeSelection& selection, PracticeMode mode)
-{
-   selection.mode = mode;
-   selection.last_modes.at(static_cast<std::size_t>(sectionOf(mode))) = mode;
-}
 
 bool isQualityAvailable(const PracticeSelection& selection, std::size_t quality)
 {
@@ -375,12 +320,10 @@ int selectionCount(const PracticeSelection& selection)
    switch (selection.mode)
    {
    case PracticeMode::SCALES:
-   case PracticeMode::FREEPLAY:
       return selection.root.has_value() and selection.scale.has_value() ? 1 : 0;
    case PracticeMode::POSITIONS:
       return countSelected(selection.positions);
    case PracticeMode::STRINGS:
-   case PracticeMode::INTERVALS:
    {
       if (not hasIntervals(selection))
       {
@@ -398,8 +341,6 @@ int selectionCount(const PracticeSelection& selection)
    case PracticeMode::CHORDS:
       return countSelected(selection.chord_qualities)
          * countSelected(selection.chord_positions);
-   case PracticeMode::PIECE:
-      return selection.piece.empty() ? 0 : 1;
    }
    std::unreachable();
 }
@@ -415,13 +356,11 @@ std::optional<Exercise> buildExercise(const PracticeSelection& selection)
    case PracticeMode::SCALES: return buildScalePractice(selection);
    case PracticeMode::POSITIONS: return buildPositionPractice(selection);
    case PracticeMode::STRINGS:
-   case PracticeMode::INTERVALS:
       if (hasIntervals(selection))
       {
          return buildIntervalPractice(selection);
       }
       return buildStringPractice(selection);
-   case PracticeMode::FREEPLAY: return buildFreeplay(selection);
    case PracticeMode::CHORDS:
    {
       ChordPractice practice = buildChordPractice(selection);
@@ -431,46 +370,6 @@ std::optional<Exercise> buildExercise(const PracticeSelection& selection)
       }
       return practice;
    }
-   case PracticeMode::PIECE: return std::nullopt;
-   }
-   std::unreachable();
-}
-
-std::string describeExercise(const PracticeSelection& selection)
-{
-   if (selectionCount(selection) == 0)
-   {
-      return "";
-   }
-   const auto position_name = [](std::size_t i) { return FRET_POSITION_NAMES.at(i); };
-   const auto string_name = [](std::size_t i) { return STRING_NAMES.at(i); };
-   const auto quality_name = [](std::size_t i) {
-      return chordQualityButtonLabel(allChordQualities()[i]);
-   };
-   const std::string accidentals = std::string{selection.sharps ? " + sharps" : ""}
-      + (selection.flats ? " + flats" : "");
-   switch (selection.mode)
-   {
-   case PracticeMode::SCALES:
-   case PracticeMode::FREEPLAY:
-      return scaleName(selection);
-   case PracticeMode::POSITIONS:
-      return "Positions " + joinSelected(selection.positions, position_name) + accidentals;
-   case PracticeMode::STRINGS:
-   case PracticeMode::INTERVALS:
-      return "Strings " + joinSelected(selection.strings, string_name) + accidentals
-         + (hasIntervals(selection)
-               ? " with "
-                    + joinSelected(
-                       selection.intervals,
-                       [](std::size_t i) { return INTERVALS.at(i).short_label; })
-               : "");
-   case PracticeMode::CHORDS:
-      return joinSelected(selection.chord_qualities, quality_name) + " chords in "
-         + joinSelected(selection.chord_positions, position_name)
-         + (selection.top_three_strings ? ", top 3 strings" : "");
-   case PracticeMode::PIECE:
-      return "Piece " + selection.piece;
    }
    std::unreachable();
 }
@@ -490,18 +389,7 @@ PracticeSelection readSelection(std::istream& in)
          readChoice(line, PRACTICE_MODE_COUNT, mode);
          if (mode.has_value())
          {
-            setMode(selection, offeredMode(*mode));
-         }
-      }
-      else if (key == "last_modes")
-      {
-         for (std::size_t value = 0; line >> value;)
-         {
-            if (value < PRACTICE_MODE_COUNT)
-            {
-               const PracticeMode mode = offeredMode(value);
-               selection.last_modes.at(static_cast<std::size_t>(sectionOf(mode))) = mode;
-            }
+            selection.mode = static_cast<PracticeMode>(*mode);
          }
       }
       else if (key == "roots") { readChoice(line, ROOT_NOTES.size(), selection.root); }
@@ -514,11 +402,6 @@ PracticeSelection readSelection(std::istream& in)
       else if (key == "sharps") { line >> selection.sharps; }
       else if (key == "flats") { line >> selection.flats; }
       else if (key == "top_three") { line >> selection.top_three_strings; }
-      else if (key == "piece")
-      {
-         // The rest of the line: file names may contain spaces.
-         std::getline(line >> std::ws, selection.piece);
-      }
    }
    removeUnavailableChoices(selection);
    return selection;
@@ -537,14 +420,4 @@ void writeSelection(std::ostream& out, const PracticeSelection& selection)
    out << "flats " << selection.flats << '\n';
    out << "top_three " << selection.top_three_strings << '\n';
    writeFlags(out, "intervals", selection.intervals);
-   out << "last_modes";
-   for (const PracticeMode mode : selection.last_modes)
-   {
-      out << ' ' << static_cast<int>(mode);
-   }
-   out << '\n';
-   if (not selection.piece.empty() and not selection.piece.contains('\n'))
-   {
-      out << "piece " << selection.piece << '\n';
-   }
 }

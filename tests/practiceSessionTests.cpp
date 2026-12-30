@@ -1,4 +1,3 @@
-#include "audio/detectionChannel.hpp"
 #include "game/practiceSession.hpp"
 #include "music/chords.hpp"
 #include "music/fretboard.hpp"
@@ -24,11 +23,6 @@ Exercise positionPractice(int position)
       .notes = noteOctavesForPosition(position),
       .position = position,
    }}};
-}
-
-Exercise freeplay(Note root)
-{
-   return Freeplay{.name = "free", .key_signature = keySignatureForKey(root, Key::MAJOR)};
 }
 
 } // namespace
@@ -164,34 +158,6 @@ TEST_CASE("partly correct chords highlight the matching notes only")
    CHECK(session.ghostNotes().empty());
 }
 
-TEST_CASE("freeplay shows the spelled note and ignores notes off the staff")
-{
-   PracticeHistory history;
-   PracticeSession session{1, history};
-   session.start(freeplay(Note::F), START);
-   CHECK(session.target().empty());
-   CHECK(session.notes().empty());
-
-   const std::array<NoteOctave, 1> a_sharp = {{{Note::As, 1}}};
-   CHECK_FALSE(session.handleDetection(a_sharp, START));
-   REQUIRE(session.notes().size() == 1);
-   CHECK(session.notes().front().note == NoteOctave{Note::Bb, 1});
-   CHECK(session.target().empty());
-
-   for (const NoteOctave off_staff : {NoteOctave{Note::D, -1}, NoteOctave{Note::G, 3}})
-   {
-      const std::array heard = {off_staff};
-      session.handleDetection(heard, START);
-      CHECK(session.notes().front().note == NoteOctave{Note::Bb, 1});
-   }
-   const std::array<NoteOctave, 1> highest = {{{Note::F, 3}}};
-   session.handleDetection(highest, START);
-   CHECK(session.notes().front().note == highest.front());
-
-   session.start(freeplay(Note::C), START);
-   CHECK(session.notes().empty());
-}
-
 TEST_CASE("feedback holds and then fades")
 {
    PracticeHistory history;
@@ -202,23 +168,6 @@ TEST_CASE("feedback holds and then fades")
    CHECK(session.feedbackIntensity(START + 120ms) == 1.f);
    CHECK(session.feedbackIntensity(START + 230ms) == doctest::Approx(0.5));
    CHECK(session.feedbackIntensity(START + 400ms) == 0.f);
-}
-
-TEST_CASE("the detection channel drops detections for an old target")
-{
-   const std::vector<NoteOctave> note = {{Note::E, 0}};
-   DetectionChannel channel;
-   channel.setTarget(note);
-   const DetectionChannel::Target old_target = channel.target();
-   CHECK(old_target.notes == note);
-   channel.addDetection(old_target.generation, note);
-   CHECK(channel.takeDetections().size() == 1);
-   CHECK(channel.takeDetections().empty());
-
-   channel.addDetection(old_target.generation, note);
-   channel.setTarget(note);
-   channel.addDetection(old_target.generation, note);
-   CHECK(channel.takeDetections().empty());
 }
 
 TEST_CASE("the places to play are revealed after five seconds")
@@ -235,16 +184,13 @@ TEST_CASE("the places to play are revealed after five seconds")
       NotePractice{{{.name = "", .notes = {{Note::E, 2}}, .position = 1}}}, START + 10s);
    CHECK(session.places() == std::vector{FretPlace{.string = 5, .fret = 0}});
    CHECK_FALSE(session.isRevealed(START + 11s));
-
-   session.start(Freeplay{}, START);
-   CHECK_FALSE(session.isRevealed(START + 60s));
 }
 
 TEST_CASE("the reveal can be switched off")
 {
    PracticeHistory history;
    PracticeSession session{1, history};
-   session.start(positionPractice(1), START, {.fretboard_hint = false});
+   session.start(positionPractice(1), START, false);
    CHECK_FALSE(session.isRevealed(START + 60s));
 }
 
@@ -258,18 +204,6 @@ TEST_CASE("targets are counted from the start of the session")
    CHECK(session.targetNumber() == 2);
    session.start(positionPractice(1), START);
    CHECK(session.targetNumber() == 1);
-}
-
-TEST_CASE("the detection channel clears the pitch when tuning starts or stops")
-{
-   DetectionChannel channel;
-   CHECK_FALSE(channel.target().tuning);
-   channel.setTuning(true);
-   CHECK(channel.target().tuning);
-   channel.setPitch({.frequency = 110.f, .level = 0.5f});
-   CHECK(channel.pitch().frequency == 110.f);
-   channel.setTuning(false);
-   CHECK_FALSE(channel.pitch().frequency.has_value());
 }
 
 TEST_CASE("the previous note is not a mistake while it rings on")
@@ -342,16 +276,13 @@ TEST_CASE("reading ahead keeps the next three notes in view")
          CHECK(after[n].item == before[n + 1].item);
       }
    }
-   // The answers are those of the note that was current.
-   CHECK(session.answers().size() == 50);
+   CHECK(session.answerCount() == 50);
 }
 
 TEST_CASE("only single notes are read ahead")
 {
    PracticeHistory history;
    PracticeSession session{1, history};
-   session.start(freeplay(Note::C), START);
-   CHECK(session.queue().size() == 1);
    const std::array<int, 6> strings = {0, 1, 2, 3, 4, 5};
    const std::array<int, 1> positions = {1};
    session.start(

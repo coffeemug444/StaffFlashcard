@@ -27,12 +27,11 @@ std::string serialise(const PracticeSelection& selection)
 
 TEST_CASE("the saved selection format is stable")
 {
-   // Files from before the sections had no last line.
-   const std::string old =
+   const std::string saved =
       "mode 3\nroots 2\nscales 1\npositions 0 7\nstrings\nqualities 0 2\n"
       "chord_positions 0 8\nsharps 0\nflats 1\ntop_three 1\nintervals 2 7\n";
-   const std::string saved = old + "last_modes 3 6\n";
-   CHECK(parse(old) == parse(saved));
+   // What browsers may still hold from before pieces and freeplay were removed.
+   CHECK(parse(saved + "last_modes 3 6\npiece Ode to Joy.musicxml\n") == parse(saved));
    const PracticeSelection selection = parse(saved);
    CHECK(selection.mode == PracticeMode::CHORDS);
    CHECK(selection.root == 2);
@@ -44,14 +43,14 @@ TEST_CASE("the saved selection format is stable")
 TEST_CASE("missing and malformed selections fall back to defaults")
 {
    CHECK(parse("") == PracticeSelection{});
-   CHECK(parse("mode 9\nroots -1 99\nscales x\npositions 42\nnonsense 1\n\n")
+   CHECK(parse("mode 4\nroots -1 99\nscales x\npositions 42\nnonsense 1\n\n")
          == PracticeSelection{});
 }
 
 TEST_CASE("intervals that are no longer offered are dropped from saved selections")
 {
    // The list once went up to the octave, index 11.
-   const PracticeSelection selection = parse("mode 5\nintervals 2 9 11\ninterval_positions 4\n");
+   const PracticeSelection selection = parse("intervals 2 9 11\n");
    CHECK(selection.intervals.at(2));
    CHECK(std::ranges::count(selection.intervals, true) == 1);
 }
@@ -98,31 +97,24 @@ TEST_CASE("exercises follow the selection")
    PracticeSelection selection;
    for (const PracticeMode mode :
         {PracticeMode::SCALES, PracticeMode::POSITIONS, PracticeMode::STRINGS,
-         PracticeMode::CHORDS, PracticeMode::FREEPLAY})
+         PracticeMode::CHORDS})
    {
       selection.mode = mode;
       CHECK(selectionCount(selection) == 0);
       CHECK_FALSE(buildExercise(selection).has_value());
    }
 
-   selection.mode = PracticeMode::FREEPLAY;
+   selection.mode = PracticeMode::SCALES;
    selection.root = 3;
    CHECK_FALSE(buildExercise(selection).has_value());
    selection.scale = 0;
-   const auto freeplay = std::get<Freeplay>(buildExercise(selection).value());
-   CHECK(freeplay.name == "Eb major");
-   CHECK(freeplay.key_signature.positions.size() == 3);
-
-   selection.mode = PracticeMode::SCALES;
    const auto scale = std::get<NotePractice>(buildExercise(selection).value());
+   CHECK(scale.sets.front().name == "Eb major");
    CHECK(scale.key_signature.value().positions.size() == 3);
    selection.root = 1;
    selection.scale = 8; // Lydian
-   CHECK(describeExercise(selection) == "Db Lydian");
    CHECK(std::get<NotePractice>(buildExercise(selection).value()).sets.front().name
          == "Db Lydian");
-   selection.root = 3;
-   selection.scale = 0;
 
    selection.mode = PracticeMode::POSITIONS;
    selection.positions.at(7) = true;
@@ -142,26 +134,6 @@ TEST_CASE("exercises follow the selection")
    CHECK(std::get<NotePractice>(buildExercise(selection).value()).sets.size() == 6);
 }
 
-TEST_CASE("exercises are described by everything that affects their difficulty")
-{
-   PracticeSelection selection;
-   CHECK(describeExercise(selection).empty());
-   selection.root = 3;
-   selection.scale = 0;
-   CHECK(describeExercise(selection) == "Eb major");
-
-   selection.mode = PracticeMode::STRINGS;
-   selection.strings = {true, true};
-   selection.sharps = true;
-   CHECK(describeExercise(selection) == "Strings E, A + sharps");
-
-   selection.mode = PracticeMode::CHORDS;
-   selection.chord_qualities.at(0) = true;
-   selection.chord_positions.at(4) = true;
-   selection.top_three_strings = true;
-   CHECK(describeExercise(selection) == "Major chords in V, top 3 strings");
-}
-
 TEST_CASE("strings are practised with a second note once an interval is chosen")
 {
    PracticeSelection selection;
@@ -170,7 +142,6 @@ TEST_CASE("strings are practised with a second note once an interval is chosen")
    CHECK_FALSE(buildExercise(selection).has_value());
    selection.strings.at(2) = true;
    selection.strings.at(5) = true;
-   CHECK(describeExercise(selection) == "Strings D, e with m3");
    // The high e string has no string above it.
    CHECK(selectionCount(selection) == 1);
 
@@ -203,7 +174,6 @@ TEST_CASE("strings are practised with a second note once an interval is chosen")
    selection.intervals = {};
    CHECK(selectionCount(selection) == 2);
    CHECK(std::holds_alternative<NotePractice>(buildExercise(selection).value()));
-   CHECK(describeExercise(selection) == "Strings D, e + sharps + flats");
 }
 
 TEST_CASE("a minor 2nd alone has no place on the low E string")
@@ -248,13 +218,3 @@ TEST_CASE("the high e string and the minor 2nd are only offered where they can b
    CHECK_FALSE(selection.intervals.at(0));
    CHECK(isStringAvailable(selection, 5));
 }
-
-TEST_CASE("the old intervals mode is read as strings")
-{
-   const PracticeSelection selection =
-      parse("mode 5\nintervals 2\ninterval_positions 4\nlast_modes 5 6\n");
-   CHECK(selection.mode == PracticeMode::STRINGS);
-   CHECK(selection.last_modes == std::array{PracticeMode::STRINGS, PracticeMode::PIECE});
-   CHECK(serialise(selection).find("interval_positions") == std::string::npos);
-}
-

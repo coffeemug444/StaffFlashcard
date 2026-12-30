@@ -61,20 +61,6 @@ meter {
   margin: 0;
 }
 
-#struck {
-  list-style: none;
-  padding: 0;
-  height: 14rem;
-  overflow-y: auto;
-  font-variant-numeric: tabular-nums;
-}
-
-#struck time {
-  display: inline-block;
-  width: 5rem;
-  color: var(--muted);
-}
-
 dl {
   display: grid;
   grid-template-columns: max-content 1fr;

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -50,10 +51,10 @@ TEST_CASE("the tuner measures strings that are far out of tune")
       {
          CAPTURE(string);
          CAPTURE(cents);
-         const PitchReading reading =
+         const std::optional<float> frequency =
             measurePitch(synthesise(openStringFrequency(string, cents)));
-         REQUIRE(reading.frequency.has_value());
-         const StringTuning tuning = closestString(*reading.frequency);
+         REQUIRE(frequency.has_value());
+         const StringTuning tuning = closestString(*frequency);
          CHECK(tuning.string == string);
          CHECK(std::abs(tuning.cents - cents) < 1.0);
       }
@@ -96,11 +97,11 @@ TEST_CASE("a quiet microphone can tune, with the gain of the web app")
          }
          const std::span<const std::int16_t> all{amplified};
          // The noise before it is silence.
-         CHECK_FALSE(
-            measurePitch(all.first(NoteDetector::WINDOW_SAMPLES)).frequency.has_value());
-         const PitchReading reading = measurePitch(all.last(NoteDetector::WINDOW_SAMPLES));
-         REQUIRE(reading.frequency.has_value());
-         const StringTuning tuning = closestString(*reading.frequency);
+         CHECK_FALSE(measurePitch(all.first(NoteDetector::WINDOW_SAMPLES)).has_value());
+         const std::optional<float> frequency =
+            measurePitch(all.last(NoteDetector::WINDOW_SAMPLES));
+         REQUIRE(frequency.has_value());
+         const StringTuning tuning = closestString(*frequency);
          CHECK(tuning.string == string);
          CHECK(std::abs(tuning.cents - cents) < 1.0);
       }
@@ -110,8 +111,7 @@ TEST_CASE("a quiet microphone can tune, with the gain of the web app")
 TEST_CASE("silence and noise have no pitch")
 {
    std::vector<std::int16_t> samples(NoteDetector::WINDOW_SAMPLES, 0);
-   CHECK_FALSE(measurePitch(samples).frequency.has_value());
-   CHECK(measurePitch(samples).level == 0.f);
+   CHECK_FALSE(measurePitch(samples).has_value());
 
    std::uint32_t state = 1;
    for (std::int16_t& sample : samples)
@@ -119,6 +119,5 @@ TEST_CASE("silence and noise have no pitch")
       state = (state * 1664525u) + 1013904223u;
       sample = static_cast<std::int16_t>(static_cast<int>(state >> 19) - 4096);
    }
-   CHECK_FALSE(measurePitch(samples).frequency.has_value());
-   CHECK(measurePitch(samples).level > 0.f);
+   CHECK_FALSE(measurePitch(samples).has_value());
 }

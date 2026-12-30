@@ -88,8 +88,12 @@ TEST_CASE("a drill moves on when the note it shows is heard")
       const NoteOctave note = session.target().front();
       CAPTURE(pitchName(note));
       CHECK(player.play(note, 1.5));
-      CHECK(std::ssize(session.answers()) == answered);
-      CHECK_FALSE(session.answers().back().mistake);
+      CHECK(session.answerCount() == answered);
+   }
+   for (const auto& [item, times] : history.items())
+   {
+      CAPTURE(item);
+      CHECK(times.mistake_rate == 0.f);
    }
 }
 
@@ -105,8 +109,9 @@ TEST_CASE("a drill waits while another note is heard")
    const int wrong = pitch >= 6 ? pitch - 6 : pitch + 6;
    const Note spelling = chromaticNote((toneIndex(note.note) + 6) % SEMITONES);
    CHECK_FALSE(player.play(noteAtIndex(wrong, spelling), 1.5));
-   CHECK(session.answers().empty());
+   CHECK(session.answerCount() == 0);
    CHECK(session.feedback() == PracticeSession::Feedback::INCORRECT);
    CHECK(player.play(note, 1.5));
-   CHECK(session.answers().front().mistake);
+   REQUIRE(history.items().size() == 1);
+   CHECK(history.items().begin()->second.mistake_rate == 1.f);
 }

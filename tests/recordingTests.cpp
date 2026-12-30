@@ -14,6 +14,7 @@
 #include <fstream>
 #include <ios>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -246,12 +247,12 @@ TEST_CASE("the tuner finds every recorded open string")
            start + NoteDetector::WINDOW_SAMPLES <= recording.size();
            start += HOP_SAMPLES)
       {
-         const PitchReading reading = measurePitch(
+         const std::optional<float> frequency = measurePitch(
             std::span{recording}.subspan(start, NoteDetector::WINDOW_SAMPLES));
          ++windows;
-         if (reading.frequency.has_value())
+         if (frequency.has_value())
          {
-            const StringTuning tuning = closestString(*reading.frequency);
+            const StringTuning tuning = closestString(*frequency);
             CHECK(tuning.string == string);
             CHECK(std::abs(tuning.cents) < 40.f);
             ++found;

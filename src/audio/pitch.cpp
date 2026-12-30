@@ -5,7 +5,6 @@
 #include "music/fretboard.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <limits>
 #include <vector>
@@ -106,19 +105,9 @@ std::optional<float> findPeriod(const std::vector<float>& similarity)
    return period;
 }
 
-float levelOf(double power)
-{
-   constexpr double QUIET_DECIBELS = -55.0;
-   constexpr double LOUD_DECIBELS = -12.0;
-   constexpr double FULL_SCALE = 32768.0;
-   const double decibels = 10.0 * std::log10(power / (FULL_SCALE * FULL_SCALE));
-   return static_cast<float>(std::clamp(
-      (decibels - QUIET_DECIBELS) / (LOUD_DECIBELS - QUIET_DECIBELS), 0.0, 1.0));
-}
-
 } // namespace
 
-PitchReading measurePitch(std::span<const std::int16_t> window)
+std::optional<float> measurePitch(std::span<const std::int16_t> window)
 {
    bs_assert(window.size() == NoteDetector::WINDOW_SAMPLES, "Unexpected window size");
    const auto recent = window.last(ANALYSED_SAMPLES);
@@ -132,15 +121,11 @@ PitchReading measurePitch(std::span<const std::int16_t> window)
    power /= static_cast<double>(samples.size());
    if (power < SILENCE_POWER)
    {
-      return {};
+      return std::nullopt;
    }
 
-   PitchReading reading{.level = levelOf(power)};
-   if (const std::optional<float> period = findPeriod(similarityByLag(samples)))
-   {
-      reading.frequency = SAMPLE_RATE_HZ / *period;
-   }
-   return reading;
+   const std::optional<float> period = findPeriod(similarityByLag(samples));
+   return period.has_value() ? std::optional{SAMPLE_RATE_HZ / *period} : std::nullopt;
 }
 
 StringTuning closestString(float frequency)

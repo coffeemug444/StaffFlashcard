@@ -4,6 +4,7 @@
 #include "game/practiceHistory.hpp"
 #include "game/practiceSelection.hpp"
 #include "game/practiceSession.hpp"
+#include "game/savedData.hpp"
 #include "game/sessionListener.hpp"
 #include "game/settings.hpp"
 #include "music/chords.hpp"
@@ -11,7 +12,6 @@
 #include "music/intervals.hpp"
 #include "music/noteLayout.hpp"
 #include "music/scales.hpp"
-#include "platform/savedFiles.hpp"
 
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
@@ -253,10 +253,6 @@ public:
       m_settings = readSettings(settings);
       std::istringstream selection{m_saved.section(saved::SELECTION)};
       m_selection = readSelection(selection);
-      // Only the drills are here.
-      setMode(
-         m_selection,
-         m_selection.last_modes.at(static_cast<std::size_t>(PracticeSection::DRILL)));
       removeUnofferedChoices();
       std::istringstream history{m_saved.section(saved::HISTORY)};
       m_history.read(history);
@@ -304,7 +300,7 @@ public:
       out.set("topThree", m_selection.top_three_strings);
       out.set("sharps", m_selection.sharps);
       out.set("flats", m_selection.flats);
-      out.set("hint", m_settings.practice.fretboard_hint);
+      out.set("hint", m_settings.fretboard_hint);
       out.set("advanced", m_settings.advanced);
 
       const auto available = [&](std::size_t count, auto is_available) {
@@ -331,7 +327,7 @@ public:
          DRILLS,
          choices["drill"].as<std::string>(),
          &std::pair<std::string_view, PracticeMode>::first);
-      setMode(m_selection, drill->second);
+      m_selection.mode = drill->second;
       m_selection.root = readChoice(choices["root"]);
       m_selection.scale = readChoice(choices["scale"]);
       readFlags(choices["positions"], m_selection.positions);
@@ -342,7 +338,7 @@ public:
       m_selection.top_three_strings = choices["topThree"].as<bool>();
       m_selection.sharps = choices["sharps"].as<bool>();
       m_selection.flats = choices["flats"].as<bool>();
-      m_settings.practice.fretboard_hint = choices["hint"].as<bool>();
+      m_settings.fretboard_hint = choices["hint"].as<bool>();
       m_settings.advanced = choices["advanced"].as<bool>();
       removeUnofferedChoices();
    }
@@ -411,10 +407,7 @@ public:
          return false;
       }
       m_listener.reset();
-      m_session.start(
-         *std::move(exercise),
-         timePoint(now),
-         {.sprint = false, .fretboard_hint = m_settings.practice.fretboard_hint});
+      m_session.start(*std::move(exercise), timePoint(now), m_settings.fretboard_hint);
       return true;
    }
 
@@ -443,7 +436,7 @@ public:
    {
       const PracticeSession::TimePoint time = timePoint(now);
       m_tuner_stream.add(amplify(samples), [&](WindowStream::Window window) {
-         const std::optional<float> frequency = measurePitch(window).frequency;
+         const std::optional<float> frequency = measurePitch(window);
          if (not frequency.has_value())
          {
             return;
@@ -508,7 +501,7 @@ public:
       out.set("ghosts", notesToVal(m_session.ghostNotes()));
       out.set("intensity", m_session.feedbackIntensity(time));
       out.set("places", placesToVal(m_session.isRevealed(time) ? m_session.places() : NO_PLACES));
-      out.set("answers", static_cast<int>(m_session.answers().size()));
+      out.set("answers", m_session.answerCount());
       return out;
    }
 

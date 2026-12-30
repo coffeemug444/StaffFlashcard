@@ -10,36 +10,17 @@
 #include <cstdint>
 #include <iosfwd>
 #include <optional>
-#include <span>
-#include <string>
 #include <string_view>
 
-// The values are stored in the saved selection file.
+// The values are stored in saved selections.
 enum class PracticeMode : std::uint8_t
 {
    SCALES = 0,
    POSITIONS = 1,
    STRINGS = 2,
-   CHORDS = 3,
-   FREEPLAY = 4,
-   INTERVALS = 5, // no longer offered: intervals are an option of STRINGS, and
-                  // files that name this mode are read as that one
-   PIECE = 6
+   CHORDS = 3
 };
-inline constexpr std::size_t PRACTICE_MODE_COUNT = 7;
-
-// The exercises are offered in two groups: drills ask for random notes or
-// chords, and the others are played freely or from start to end.
-enum class PracticeSection : std::uint8_t
-{
-   DRILL = 0,
-   PLAY = 1
-};
-inline constexpr std::size_t PRACTICE_SECTION_COUNT = 2;
-
-PracticeSection sectionOf(PracticeMode mode);
-// The modes of a section, in the order they are offered.
-std::span<const PracticeMode> modesIn(PracticeSection section);
+inline constexpr std::size_t PRACTICE_MODE_COUNT = 4;
 
 struct ScaleSpec
 {
@@ -72,12 +53,8 @@ inline constexpr std::size_t BASIC_CHORD_QUALITY_COUNT = 2;
 struct PracticeSelection
 {
    PracticeMode mode{PracticeMode::SCALES};
-   // The mode last used in each section, indexed by PracticeSection. Change
-   // the mode with setMode() to keep this up to date.
-   std::array<PracticeMode, PRACTICE_SECTION_COUNT> last_modes{
-      PracticeMode::SCALES, PracticeMode::PIECE};
 
-   // Scales and freeplay. Indices into ROOT_NOTES and SCALES.
+   // Indices into ROOT_NOTES and SCALES.
    std::optional<std::size_t> root;
    std::optional<std::size_t> scale;
 
@@ -95,13 +72,8 @@ struct PracticeSelection
    // with a note that far above it on the next string, instead of alone.
    std::array<bool, INTERVALS.size()> intervals{};
 
-   // The file name of the piece to play; empty if none is chosen.
-   std::string piece;
-
    bool operator==(const PracticeSelection&) const = default;
 };
-
-void setMode(PracticeSelection& selection, PracticeMode mode);
 
 // Whether the chord quality has few enough notes for the selected strings.
 bool isQualityAvailable(const PracticeSelection& selection, std::size_t quality);
@@ -125,12 +97,8 @@ void removeAdvancedChoices(PracticeSelection& selection);
 
 // How many sets the active mode has selected; 0 means it cannot be started.
 int selectionCount(const PracticeSelection& selection);
-// Returns nullopt if the selection is incomplete, and for a piece, which has to
-// be read from its file instead.
+// Returns nullopt if the selection is incomplete.
 std::optional<Exercise> buildExercise(const PracticeSelection& selection);
-
-// Names the exercise, to keep its best score. Empty if it is incomplete.
-std::string describeExercise(const PracticeSelection& selection);
 
 // Unknown or invalid entries are ignored.
 PracticeSelection readSelection(std::istream& in);

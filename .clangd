@@ -1,3 +1,4 @@
 CompileFlags:
+  CompilationDatabase: build-web
   Add: [-D__cpp_concepts=202002L -Wno-unknown-warning-option]
   Remove: [-m*, -f*]

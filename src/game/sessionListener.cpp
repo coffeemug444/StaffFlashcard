@@ -26,13 +26,6 @@ bool SessionListener::hear(
 
 bool SessionListener::analyse(WindowStream::Window window, PracticeSession::TimePoint now)
 {
-   if (m_session.follows())
-   {
-      const std::vector<NoteOctave> struck = m_detector.struckNotes(window);
-      const std::vector<NoteOctave>& louder = m_detector.louderNotes();
-      return (not struck.empty() or not louder.empty())
-         and m_session.handleDetection(struck, now, louder);
-   }
    if (m_attack_detector.update(window.last(WindowStream::HOP_SAMPLES)))
    {
       m_session.handleAttack();
