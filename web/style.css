@@ -1,13 +1,7 @@
 @font-face {
-  font-family: "Edwin";
-  src: url("fonts/Edwin-Roman.woff2") format("woff2");
-  font-display: swap;
-}
-
-@font-face {
-  font-family: "Edwin";
-  font-weight: bold;
-  src: url("fonts/Edwin-Bold.woff2") format("woff2");
+  font-family: "Figtree";
+  font-weight: 300 900;
+  src: url("fonts/Figtree.woff2") format("woff2");
   font-display: swap;
 }
 
@@ -17,68 +11,79 @@
   font-display: block;
 }
 
-/* Cream sheet music on a walnut stand. */
+/* Cream sheet music on a walnut stand. Walnut is what was chosen, and green is only
+   for starting and for what is right. */
 :root {
   color-scheme: light;
   --background: rgb(243 234 216);
-  --field: rgb(250 244 231);
-  --edge: rgb(207 188 156);
+  --card: rgb(250 244 231);
+  --edge: rgb(221 206 178);
   --text: rgb(43 35 28);
   --text-secondary: rgb(92 76 60);
-  --text-muted: rgb(116 98 79);
-  --text-error: rgb(170 44 32);
+  --text-error: rgb(160 38 26);
   --title: rgb(122 70 38);
   --staff-line: rgb(128 110 92);
   --clef: rgb(62 50 40);
   --note: rgb(30 25 22);
-  --glow: rgb(58 150 76);
-  --ghost: rgb(176 72 48);
+  --right: rgb(40 128 66);
+  --wrong: rgb(182 52 30);
   --board: rgb(211 180 137);
   --fret: rgb(158 126 88);
   --string: rgb(104 82 60);
   --inlay: rgb(236 217 184);
-  --region: rgb(138 90 54 / 0.32);
-  --marker: rgb(128 44 24);
-  --button: rgb(235 223 199);
-  --button-hover: rgb(226 209 178);
+  --region: rgb(138 90 54 / 0.34);
+  --marker: rgb(112 36 18);
+  --marker-scale: rgb(146 94 56);
+  --button: rgb(239 229 208);
+  --button-hover: rgb(230 215 186);
+  --button-outside: rgb(229 214 184); /* on the background instead of a card */
+  --button-outside-hover: rgb(220 201 166);
+  --tab: rgb(255 252 245);
+  --tab-shadow: rgb(80 55 25 / 0.2);
   --chosen: rgb(138 90 54);
-  --chosen-hover: rgb(154 104 66);
+  --chosen-hover: rgb(122 78 44);
   --on-chosen: rgb(253 247 234);
   --primary: rgb(46 110 72);
-  --primary-hover: rgb(56 128 84);
+  --primary-hover: rgb(36 94 60);
   --on-primary: rgb(253 247 234);
+  --neck-height: clamp(8.5rem, 23dvh, 12rem);
+  --space: 1rem; /* around the cards */
 }
 
 /* The same by lamplight. */
 :root[data-theme="night"] {
   color-scheme: dark;
   --background: rgb(30 24 20);
-  --field: rgb(38 31 26);
-  --edge: rgb(88 72 58);
+  --card: rgb(39 32 27);
+  --edge: rgb(66 54 44);
   --text: rgb(240 230 212);
   --text-secondary: rgb(196 180 156);
-  --text-muted: rgb(150 134 114);
-  --text-error: rgb(236 120 100);
-  --title: rgb(218 164 116);
+  --text-error: rgb(240 134 114);
+  --title: rgb(226 176 130);
   --staff-line: rgb(140 122 102);
   --clef: rgb(226 212 190);
   --note: rgb(246 238 222);
-  --glow: rgb(110 196 128);
-  --ghost: rgb(224 116 88);
+  --right: rgb(110 196 128);
+  --wrong: rgb(238 122 94);
   --board: rgb(84 62 43);
   --fret: rgb(142 116 86);
   --string: rgb(178 158 130);
   --inlay: rgb(158 130 98);
   --region: rgb(218 164 116 / 0.3);
-  --marker: rgb(244 176 112);
-  --button: rgb(54 44 36);
-  --button-hover: rgb(68 55 45);
-  --chosen: rgb(150 98 58);
-  --chosen-hover: rgb(166 112 70);
-  --on-chosen: rgb(240 230 212);
-  --primary: rgb(58 130 86);
-  --primary-hover: rgb(70 146 98);
-  --on-primary: rgb(250 246 236);
+  --marker: rgb(250 190 130);
+  --marker-scale: rgb(196 146 102);
+  --button: rgb(58 47 39);
+  --button-hover: rgb(74 60 49);
+  --button-outside: rgb(58 47 39);
+  --button-outside-hover: rgb(74 60 49);
+  --tab: rgb(86 68 53);
+  --tab-shadow: rgb(0 0 0 / 0.3);
+  --chosen: rgb(138 88 50);
+  --chosen-hover: rgb(152 100 60);
+  --on-chosen: rgb(253 247 234);
+  --primary: rgb(48 116 74);
+  --primary-hover: rgb(54 123 79);
+  --on-primary: rgb(253 247 234);
 }
 
 * {
@@ -89,88 +94,347 @@
   display: none !important;
 }
 
+html {
+  background: var(--background);
+  scrollbar-color: var(--fret) transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
   margin: 0;
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  background: var(--background);
   color: var(--text);
-  font: 1.0625rem/1.5 "Edwin", "Century Schoolbook", serif;
+  font: 1.0625rem/1.45 "Figtree", system-ui, sans-serif;
 }
 
-header,
-main {
-  width: 100%;
-  max-width: 62rem;
-  margin: 0 auto;
-  padding: 0 1.25rem;
+::selection {
+  background: var(--chosen);
+  color: var(--on-chosen);
 }
 
-header {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  padding-block: 0.75rem;
+h1,
+h2,
+p {
+  margin: 0;
 }
 
 h1 {
-  font-size: 1.0625rem;
-  margin: 0 auto 0 0;
-  white-space: nowrap;
-}
-
-/* The staff, or the scale of the tuner, takes what the rest leaves. */
-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  padding-bottom: 1.25rem;
-}
-
-.words {
-  min-height: 6.25rem;
+  font-size: 1.125rem;
+  font-weight: 700;
 }
 
 h2 {
-  font-size: 1.75rem;
-  line-height: 1.2;
-  color: var(--title);
-  margin: 0.25rem 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
 }
 
-h2:focus {
-  outline: none;
+/* Controls. */
+button,
+select {
+  font: inherit;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--button);
+  border: 0;
+  border-radius: 0.5625rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 1.25rem;
 }
 
-.words p {
+button {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:hover {
+  background: var(--button-hover);
+}
+
+button.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+
+button.primary:hover {
+  background: var(--primary-hover);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button.quiet {
+  background: none;
+  color: var(--text-secondary);
+  padding-inline: 0.625rem;
+}
+
+button.quiet:hover {
+  color: var(--text);
+  background: var(--button);
+}
+
+:focus-visible {
+  outline: 3px solid var(--title);
+  outline-offset: 2px;
+}
+
+label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  appearance: none;
+  width: 1.375rem;
+  height: 1.375rem;
+  flex: none;
   margin: 0;
-  max-width: 44rem;
+  border: 2px solid var(--fret);
+  border-radius: 0.3125rem;
+  background: var(--button);
+  cursor: pointer;
+}
+
+input[type="checkbox"]:checked {
+  border-color: var(--chosen);
+  background: var(--chosen)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fdf7ea' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 8.5 6.5 12 13 4.5'/%3E%3C/svg%3E")
+    center / 100%;
+}
+
+@media (forced-colors: active) {
+  input[type="checkbox"] {
+    appearance: auto;
+  }
+}
+
+.bar,
+.tools {
+  --button: var(--button-outside);
+  --button-hover: var(--button-outside-hover);
+}
+
+/* The drills. */
+#drills {
+  display: flex;
+  padding: 0.25rem;
+  border-radius: 0.6875rem;
+  background: var(--button);
+}
+
+#drills button {
+  flex: 1 1 auto;
+  padding-inline: 0.25rem;
+  border-radius: 0.4375rem;
+  background: none;
+  font-weight: 600;
+  font-size: 1rem;
   color: var(--text-secondary);
 }
 
+#drills button:hover {
+  color: var(--text);
+}
+
+#drills button[aria-pressed="true"] {
+  background: var(--tab);
+  color: var(--title);
+  box-shadow: 0 1px 3px var(--tab-shadow);
+}
+
+/* What to practise. */
+#text {
+  color: var(--text-secondary);
+}
+
+.toggles {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), 1fr);
+  gap: 0.5rem;
+}
+
+.toggles button {
+  min-width: 0;
+  padding-inline: 0.25rem;
+}
+
+.toggles button[aria-pressed="true"] {
+  background: var(--chosen);
+  color: var(--on-chosen);
+  font-weight: 600;
+}
+
+.toggles button[aria-pressed="true"]:hover {
+  background: var(--chosen-hover);
+}
+
+#root,
+#strings {
+  --columns: 6;
+}
+
+#scale {
+  --columns: 2;
+}
+
+#qualities {
+  grid-template-columns: repeat(auto-fit, minmax(6.25rem, 1fr));
+}
+
+#intervals {
+  --columns: 4;
+}
+
+.frets {
+  --columns: 5;
+  margin-bottom: 0.75rem;
+}
+
+.choices {
+  display: grid;
+  gap: 1.25rem;
+}
+
+/* With nothing in it for this drill. */
+.choices:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.choices h2,
+#options h2 {
+  margin-bottom: 0.5rem;
+}
+
+#advanced {
+  justify-self: start;
+  margin: -0.75rem 0 0 -0.625rem;
+  color: var(--title);
+  font-weight: 600;
+}
+
+summary {
+  position: relative;
+  padding: 0.6rem 0 0.6rem 1.25rem;
+  border-radius: 0.375rem;
+  color: var(--text-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "";
+  position: absolute;
+  left: 0.125rem;
+  top: 1.1rem;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+summary b {
+  color: var(--text);
+  font-weight: 600;
+  margin-right: 0.25rem;
+}
+
+.checks {
+  display: flex;
+  gap: 2rem;
+}
+
+#options > [data-drills="strings"] {
+  margin: 0.375rem 0 0.5rem;
+}
+
+#message {
+  color: var(--text-secondary);
+  margin-bottom: 0.625rem;
+}
+
+#message:empty {
+  display: none;
+}
+
+#message.error {
+  color: var(--text-error);
+}
+
+#go {
+  width: 100%;
+  min-height: 3.25rem;
+  font-size: 1.125rem;
+}
+
+/* The staff and the neck. */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1rem;
+  border-radius: 0.875rem;
+  background: var(--card);
+}
+
 #staff,
-#tuning {
-  flex: 1 1 15rem;
-  min-height: 13rem;
-  max-height: 26rem;
-}
-
+#tuning,
 #neck {
-  flex: none;
-  height: clamp(7rem, 22vh, 11rem);
-  margin-top: 0.75rem;
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
 
-#staff svg,
-#tuning svg,
-#neck svg {
-  display: block;
+:is(#staff, #tuning, #neck) svg {
+  -webkit-user-select: none; /* Safari */
+  user-select: none; /* the clef, the notes and the names are text */
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
 }
 
-/* What the staff is made of. */
+#neck {
+  flex: none;
+  height: var(--neck-height);
+}
+
+.covers {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  min-height: 1.75rem;
+  color: var(--text-secondary);
+}
+
+.covers b {
+  min-width: 0;
+  text-wrap: balance; /* no single numeral on the second line */
+  color: var(--text);
+  font-weight: 600;
+  font-size: 1.1875rem;
+}
+
+#count {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .music {
   font-family: "Music";
 }
@@ -192,14 +456,28 @@ h2:focus {
 }
 
 .glow {
-  fill: var(--glow);
-  stroke: var(--glow);
-  stroke-width: 7;
-  filter: blur(7px);
+  fill: var(--right);
+  stroke: var(--right);
+  stroke-width: 9;
+  filter: blur(6px);
+}
+
+.mark {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ticks .mark {
+  stroke: var(--right);
+}
+
+.ghosts .mark {
+  stroke: var(--wrong);
 }
 
 .ghosts :is(.note, .line) {
-  fill: var(--ghost);
+  fill: var(--wrong);
 }
 
 .target,
@@ -209,7 +487,7 @@ h2:focus {
 }
 
 .played .note {
-  fill: var(--glow);
+  fill: var(--right);
 }
 
 .played .line {
@@ -218,27 +496,23 @@ h2:focus {
 
 .label {
   fill: var(--title);
-  font-size: 0.9375rem;
-  font-weight: bold;
+  font-size: 1.25rem;
+  font-weight: 600;
   text-anchor: middle;
 }
 
-/* What the scale of the tuner is made of. */
 .in-tune-zone {
-  fill: var(--glow);
+  fill: var(--right);
   opacity: 0.25;
 }
 
 .scale-end {
   fill: var(--text-secondary);
-  font-size: 0.9375rem;
+  font-size: 1rem;
 }
 
 .tuning-marker {
   fill: var(--title);
-  transition:
-    transform 120ms linear,
-    opacity 250ms;
 }
 
 .tuning-marker.silent {
@@ -247,19 +521,18 @@ h2:focus {
 
 /* Everything about a string that is in tune turns green. */
 main[data-in-tune] .tuning-marker {
-  fill: var(--glow);
+  fill: var(--right);
 }
 
-main[data-in-tune] h2 {
-  color: var(--glow);
+main[data-in-tune] #title {
+  color: var(--right);
 }
 
 main[data-in-tune] .region {
-  fill: var(--glow);
+  fill: var(--right);
   opacity: 0.45;
 }
 
-/* What the neck is made of. */
 .board {
   fill: var(--board);
 }
@@ -276,6 +549,7 @@ main[data-in-tune] .region {
   fill: var(--fret);
 }
 
+.nut,
 .string {
   fill: var(--string);
 }
@@ -285,13 +559,13 @@ main[data-in-tune] .region {
 }
 
 .marker.scale {
-  fill: var(--title);
+  fill: var(--marker-scale);
 }
 
 .name,
 .number {
-  fill: var(--text-muted);
-  font-size: 0.8125rem;
+  fill: var(--text-secondary);
+  font-size: 0.9375rem;
 }
 
 .name {
@@ -304,222 +578,74 @@ main[data-in-tune] .region {
 
 :is(.name, .number).chosen {
   fill: var(--text);
-  font-weight: bold;
+  font-weight: 700;
 }
 
-/* Controls. */
-button,
-select {
-  font: inherit;
-  color: var(--text);
-  background: var(--button);
-  border: 1px solid var(--edge);
-  border-radius: 0.375rem;
-  min-height: 2.75rem;
-  padding: 0.25rem 1.25rem;
+/* While playing. */
+.asked {
+  min-width: 0;
 }
 
-button {
-  cursor: pointer;
+#title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 1.75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--title);
 }
 
-button:hover {
-  background: var(--button-hover);
+#title:focus {
+  outline: none;
 }
 
-button.primary {
-  background: var(--primary);
-  border-color: transparent;
-  color: var(--on-primary);
+/* Where to play it, which has to be read from afar too. */
+#detail {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
 }
 
-button.primary:hover {
-  background: var(--primary-hover);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-button.quiet {
-  background: none;
-  border-color: transparent;
+#advice,
+#problem {
   color: var(--text-secondary);
-  padding-inline: 0.5rem;
+  font-variant-numeric: tabular-nums;
 }
 
-button.quiet:hover {
-  color: var(--text);
+#problem {
+  color: var(--text-error);
 }
 
-:focus-visible {
-  outline: 3px solid var(--glow);
-  outline-offset: 2px;
+#detail:empty,
+#problem:empty,
+#problem:not(:empty) + #advice {
+  display: none;
 }
 
 #hearing {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.75rem;
   min-width: 0;
   color: var(--text-secondary);
 }
 
 #input {
   min-width: 0;
-  max-width: 16rem;
-  min-height: 2.25rem;
+  max-width: 17rem;
   padding: 0 0.5rem;
-  background: var(--field);
+  text-overflow: ellipsis;
 }
 
 #level {
-  width: 5rem;
   flex: none;
-}
-
-/* As high on every screen, so that the staff and the neck do not move. */
-.below-neck {
-  min-height: 6.75rem;
-}
-
-main[data-advanced] .below-neck {
-  min-height: 9.75rem;
-}
-
-/* The drills are the headline of the setup. */
-.drills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.75rem;
-}
-
-.drills button {
-  background: none;
-  border: none;
-  border-radius: 0;
-  padding: 0;
-  min-height: 2.6rem;
-  font-size: 1.75rem;
-  font-weight: bold;
-  line-height: 1.2;
-  color: var(--text-muted);
-}
-
-.drills button:hover {
-  color: var(--text);
-}
-
-.drills button[aria-pressed="true"] {
-  color: var(--title);
-  text-decoration: underline;
-  text-decoration-thickness: 3px;
-  text-underline-offset: 0.3em;
-}
-
-.choices {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1.5rem;
-  padding-top: 0.375rem;
-}
-
-.frets,
-.even,
-.with-label {
-  flex: 0 0 100%;
-}
-
-:is(.frets, .toggles) button[aria-pressed="true"] {
-  background: var(--chosen);
-  border-color: var(--chosen);
-  color: var(--on-chosen);
-}
-
-:is(.frets, .toggles) button[aria-pressed="true"]:hover {
-  background: var(--chosen-hover);
-}
-
-/* Each position hangs from the fret of the index finger. */
-.frets {
-  display: grid;
-  grid-template-columns: var(--fret-columns);
-}
-
-.frets button {
-  min-width: 0;
-  margin: -0.125rem 1px 0;
-  padding: 0;
-  border-radius: 0 0 0.75rem 0.75rem;
-}
-
-.frets button:first-child {
-  grid-column: 2;
-}
-
-.toggles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
-.toggles button {
-  padding-inline: 0.9rem;
-  min-width: 3rem;
-}
-
-.even {
-  display: grid;
-  grid-template-columns: repeat(12, 1fr);
-}
-
-.even button {
-  min-width: 0;
-  padding-inline: 0;
-}
-
-.with-label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 1rem;
-  color: var(--text-secondary);
-}
-
-label:has(input[type="checkbox"]) {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-height: 2.75rem;
-  cursor: pointer;
-}
-
-input[type="checkbox"] {
-  width: 1.2rem;
-  height: 1.2rem;
-  margin: 0;
-  accent-color: var(--primary);
-}
-
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  margin-top: 0.75rem;
-  min-height: 2.75rem;
-}
-
-#message {
-  flex: 1;
-  margin: 0;
-  text-align: right;
-  color: var(--text-secondary);
-}
-
-#message.error {
-  color: var(--text-error);
+  width: 5.5rem;
+  height: 0.625rem;
+  border-radius: 0.3125rem;
+  background: linear-gradient(var(--chosen), var(--chosen)) no-repeat 0 / var(--level) 100%
+    var(--button-hover);
 }
 
 main[data-screen="setup"] :is(.on-practice, .on-tuner):not(.on-setup),
@@ -528,15 +654,284 @@ main[data-screen="tuner"] :is(.on-setup, .on-practice):not(.on-tuner) {
   display: none;
 }
 
-@media (max-width: 40rem) {
-  header {
-    flex-wrap: wrap;
-    gap: 0.25rem 1rem;
+/* Where everything is. First a phone: one column, with what is pressed at the bottom. */
+main {
+  display: grid;
+  min-height: 100dvh;
+  gap: 0.75rem;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(var(--space), env(safe-area-inset-right))
+    max(0.75rem, env(safe-area-inset-bottom)) max(var(--space), env(safe-area-inset-left));
+}
+
+h1 {
+  grid-area: name;
+  align-self: center;
+}
+
+.tools {
+  grid-area: tools;
+  display: flex;
+  margin-right: -0.625rem;
+}
+
+#drills {
+  grid-area: drills;
+}
+
+#text {
+  grid-area: text;
+}
+
+.choices {
+  grid-area: choices;
+}
+
+#options {
+  grid-area: options;
+}
+
+.asked {
+  grid-area: asked;
+}
+
+#back {
+  grid-area: back;
+}
+
+#hearing {
+  grid-area: hearing;
+}
+
+#tuned {
+  grid-area: tuned;
+}
+
+.staff-card,
+.tuning-card {
+  grid-area: staff;
+}
+
+.neck-card {
+  grid-area: neck;
+}
+
+.panel,
+.bar {
+  display: contents;
+}
+
+main[data-screen="setup"] {
+  grid-template: "name tools" "drills drills" "text text" "choices choices" "options options" "neck neck" "staff staff" / 1fr auto;
+  align-content: start;
+  padding-bottom: calc(8rem + env(safe-area-inset-bottom));
+}
+
+main[data-screen="setup"] #staff {
+  flex: none;
+  height: 11rem;
+}
+
+.start {
+  position: fixed;
+  z-index: 1;
+  inset: auto 0 0;
+  padding: 0.75rem var(--space) max(0.75rem, env(safe-area-inset-bottom));
+  background: var(--card);
+  border-top: 1px solid var(--edge);
+}
+
+main[data-screen="practice"],
+main[data-screen="tuner"] {
+  height: 100dvh;
+  min-height: 24rem;
+}
+
+main[data-screen="practice"] {
+  grid-template: "asked asked" auto "staff staff" 1fr "neck neck" auto "back hearing" auto / auto 1fr;
+}
+
+main[data-screen="tuner"] {
+  grid-template: "asked asked" auto "staff staff" 1fr "neck neck" auto "hearing hearing" auto "back tuned" auto / 1fr 1fr;
+}
+
+/* Two lines, so that nothing moves when one is enough. */
+:is(#advice, #problem) {
+  min-height: 2.9em;
+}
+
+main[data-screen="practice"] .card {
+  padding: 0.75rem;
+}
+
+#hearing {
+  justify-content: flex-end;
+}
+
+#hearing label {
+  display: none;
+}
+
+main[data-screen="tuner"] .asked {
+  text-align: center;
+}
+
+main[data-screen="tuner"] #title {
+  font-size: 3rem;
+}
+
+main[data-screen="tuner"] :is(#advice, #problem) {
+  font-size: 1.25rem;
+}
+
+/* The longest names of chords still fit. */
+@media (max-width: 22rem) {
+  #title {
+    font-size: 1.5rem;
   }
 
-  #hearing {
-    order: 1;
-    width: 100%;
+  #detail {
+    font-size: 1.125rem;
+  }
+}
+
+/* Without a panel, the choices are on the background too. */
+@media (max-width: 63.99rem), (max-height: 29.99rem) {
+  #drills,
+  .choices,
+  #options {
+    --button: var(--button-outside);
+    --button-hover: var(--button-outside-hover);
+  }
+}
+
+/* Wider than a phone: the choices get longer rows, and each position stands on its fret. */
+@media (min-width: 40rem) {
+  .frets {
+    grid-template-columns: var(--fret-columns);
+    gap: 0;
+    margin-bottom: 0.375rem;
+  }
+
+  .frets button {
+    margin-inline: 2px;
+  }
+
+  .frets button:first-child {
+    grid-column: 2;
+  }
+
+  #hearing label {
+    display: block;
+  }
+
+  .covers b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 40rem) and (max-width: 63.99rem), (min-width: 40rem) and (max-height: 29.99rem) {
+  #root {
+    --columns: 12;
+  }
+
+  #scale {
+    --columns: 4;
+  }
+
+  #intervals {
+    --columns: 8;
+  }
+
+  .start {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 1.5rem;
+  }
+
+  #message {
+    margin: 0;
+  }
+
+  #go {
+    width: auto;
+    padding-inline: 3rem;
+  }
+}
+
+/* A phone on its side: the staff and the neck are beside each other while playing. */
+@media (min-width: 40rem) and (max-height: 29.99rem) {
+  :root {
+    --neck-height: 9.5rem;
+  }
+
+  main {
+    gap: 0.5rem;
+  }
+
+  main[data-screen="setup"] {
+    grid-template: "name drills tools" "text text text" "choices choices choices" "options options options" "neck neck neck" "staff staff staff" / auto 1fr auto;
+    column-gap: 1.25rem;
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+
+  .choices {
+    gap: 0.75rem;
+  }
+
+  .start {
+    padding-block: 0.5rem max(0.5rem, env(safe-area-inset-bottom));
+  }
+
+  #go {
+    min-height: 2.75rem;
+  }
+
+  main[data-screen="practice"],
+  main[data-screen="tuner"] {
+    min-height: 17rem;
+  }
+
+  main[data-screen="practice"] {
+    grid-template: "bar bar" auto "staff neck" 1fr / 1fr 1fr;
+  }
+
+  main[data-screen="tuner"] {
+    grid-template: "back hearing tuned" auto "asked neck neck" auto "staff neck neck" 1fr / 1fr 1fr auto;
+  }
+
+  main[data-screen="tuner"] #back {
+    justify-self: start;
+  }
+
+  main:not([data-screen="setup"]) .neck-card {
+    justify-content: center;
+  }
+
+  main:not([data-screen="setup"]) #neck {
+    flex: 0 1 15rem;
+    height: auto;
+  }
+
+  :is(#advice, #problem),
+  main[data-screen="tuner"] :is(#advice, #problem) {
+    min-height: 2.5em;
+    font-size: 0.9375rem;
+    line-height: 1.25;
+  }
+
+  #title {
+    font-size: 1.375rem;
+  }
+
+  #detail {
+    font-size: 1.125rem;
+  }
+
+  main[data-screen="tuner"] #title {
+    font-size: 2rem;
   }
 
   #hearing label {
@@ -544,66 +939,247 @@ main[data-screen="tuner"] :is(.on-setup, .on-practice):not(.on-tuner) {
   }
 
   #input {
+    max-width: 8rem;
+  }
+
+  #level {
+    width: 3.5rem;
+  }
+}
+
+/* The bar above what is played, in one line. */
+@media (min-width: 64rem), (min-width: 40rem) and (max-height: 29.99rem) {
+  main[data-screen="practice"] .bar {
+    grid-area: bar;
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+  }
+
+  main[data-screen="practice"] .asked {
     flex: 1;
-    max-width: none;
+  }
+}
+
+/* A long name of the input must not push a message onto a second line. */
+@media (min-width: 64rem) and (max-width: 79.99rem) and (min-height: 30rem) {
+  #input {
+    max-width: 11rem;
+  }
+}
+
+/* With room for the place beside the title. */
+@media (min-width: 80rem), (min-width: 40rem) and (max-height: 29.99rem) {
+  main[data-screen="practice"] .asked {
+    display: grid;
+    grid-template-columns: minmax(0, auto) 1fr;
+    align-items: baseline;
+    column-gap: 1rem;
   }
 
-  #staff,
-  #tuning {
-    min-height: 11rem;
+  :is(#advice, #problem) {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A laptop or a monitor: the choices are in a panel beside the staff and the neck. */
+@media (min-width: 64rem) and (min-height: 30rem) {
+  :root {
+    --neck-height: clamp(9.5rem, 24dvh, 16rem);
+    --space: 2rem;
   }
 
-  .below-neck {
+  main {
+    gap: 1rem;
+    padding-block: 1.25rem 1.5rem;
+  }
+
+  .card {
+    padding: 1.25rem 1.75rem;
+  }
+
+  main[data-screen="setup"] {
+    height: 100dvh;
+    min-height: 30rem;
+    grid-template: "panel tools" auto "panel staff" 1fr "panel neck" auto / 25rem 1fr;
+    column-gap: var(--space);
+    padding-left: 0;
+    padding-block: 0 1.5rem;
+  }
+
+  .tools {
+    justify-content: flex-end;
+    padding-top: 1rem;
+  }
+
+  main[data-screen="setup"] .panel {
+    grid-area: panel;
+    display: flex;
+    flex-direction: column;
+    gap: 1.125rem;
+    margin-bottom: -1.5rem;
+    padding: 1.625rem 2rem 0;
+    overflow-y: auto;
+    background: var(--card);
+    border-right: 1px solid var(--edge);
+  }
+
+  main[data-screen="setup"] .staff-card {
     min-height: 0;
   }
 
-  .drills {
-    gap: 0;
-    justify-content: space-between;
+  main[data-screen="setup"] #staff {
+    flex: 1;
+    height: auto;
   }
 
-  .drills button {
-    font-size: 1.25rem;
+  h1 {
+    align-self: start;
+    margin-bottom: 0.25rem;
   }
 
-  /* The frets are too narrow here to hang a button from each. */
-  .frets {
-    grid-template-columns: repeat(5, 1fr);
-    gap: 0.375rem;
+  #options {
+    margin-top: auto;
   }
 
-  .frets button {
-    margin: 0;
-    border-radius: 0.375rem;
+  .start {
+    position: sticky;
+    inset: auto 0 0;
+    margin-top: -0.75rem;
+    padding: 0.5rem 0 1.5rem;
+    border: 0;
+    box-shadow: 0 -0.5rem 0.75rem var(--card); /* what scrolls under it fades */
   }
 
-  .frets button:first-child {
-    grid-column: auto;
+  :is(.name, .number) {
+    font-size: 1.125rem;
   }
 
-  .even {
-    grid-template-columns: repeat(6, 1fr);
+  main[data-screen="practice"] {
+    grid-template: "bar" auto "staff" 1fr "neck" auto / 1fr;
+    gap: 0.75rem;
+    padding-block: 0.875rem;
   }
 
-  main[data-advanced] .below-neck {
+  main[data-screen="practice"] .card {
+    padding: 0.75rem 1.75rem;
+  }
+
+  main[data-screen="tuner"] {
+    grid-template: "back hearing tuned" auto "asked asked asked" auto "staff staff staff" 1fr "neck neck neck" auto / auto 1fr auto;
+  }
+
+  :is(#advice, #problem) {
     min-height: 0;
   }
 
-  .actions {
-    flex-wrap: wrap;
+  #title {
+    font-size: 2.125rem;
   }
 
-  #message:empty {
-    display: none;
+  #detail {
+    font-size: 1.5rem;
   }
 
-  #message {
-    flex-basis: 100%;
-    order: -1;
-    text-align: left;
+  main[data-screen="tuner"] #title {
+    font-size: 4rem;
   }
 
-  .actions button {
-    flex: 1;
+  main[data-screen="tuner"] :is(#advice, #problem) {
+    font-size: 1.5rem;
+  }
+}
+
+/* A low window: the options stay in sight, also with a message above Start. */
+@media (min-width: 64rem) and (min-height: 30rem) and (max-height: 47rem) {
+  main[data-screen="setup"] .panel {
+    gap: 0.625rem;
+    padding-top: 1.125rem;
+  }
+
+  .choices {
+    gap: 0.75rem;
+  }
+
+  .choices h2 {
+    margin-bottom: 0.375rem;
+  }
+
+  .start {
+    margin-top: -0.375rem;
+    padding: 0.25rem 0 1rem;
+  }
+
+  #go {
+    min-height: 3rem;
+  }
+}
+
+/* If the page is still not there after a while. Without a script, as that may be what is
+   missing. */
+.not-loaded {
+  display: none;
+}
+
+main[hidden] + .not-loaded {
+  display: block;
+  padding: 2rem;
+  visibility: hidden;
+  animation: tell 0s 8s forwards;
+}
+
+@keyframes tell {
+  to {
+    visibility: visible;
+  }
+}
+
+/* The cards settle when the screen changes. */
+@media (prefers-reduced-motion: no-preference) {
+  main[data-screen="setup"] .card {
+    animation: settle-setup 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  main[data-screen="practice"] .card {
+    animation: settle-practice 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  main[data-screen="tuner"] .card {
+    animation: settle-tuner 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .tuning-marker {
+    transition:
+      transform 120ms linear,
+      opacity 250ms;
+  }
+
+  button,
+  summary::before {
+    transition:
+      background-color 150ms,
+      color 150ms,
+      transform 150ms;
+  }
+}
+
+@keyframes settle-setup {
+  from {
+    opacity: 0.4;
+    transform: scale(1.015);
+  }
+}
+
+@keyframes settle-practice {
+  from {
+    opacity: 0.4;
+    transform: scale(0.985);
+  }
+}
+
+@keyframes settle-tuner {
+  from {
+    opacity: 0.4;
+    transform: translateY(0.5rem);
   }
 }

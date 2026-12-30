@@ -11,3 +11,6 @@ tests/recordings/*/piece.musicxml
 
 # Where tools/deploy_web.sh copies the web app
 deploy.conf
+
+# Working files of the design plugin
+.impeccable/

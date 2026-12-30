@@ -6,6 +6,7 @@ import { TuningScale } from "./tuner.js";
 
 const STORAGE_KEY = "staff_flashcard";
 const INPUT_KEY = "staff_flashcard_input"; // the name of the input used last
+const QUIETEST = -60; // dB, the lower end of the level meter
 const SILENCE = -55; // dB; a guitar that is played is louder
 const SILENCE_SECONDS = 8;
 
@@ -18,18 +19,20 @@ const DRILLS = {
   },
   positions: {
     name: "Positions",
-    text: "Pick one or more positions. You will be asked for the notes within these frets.",
+    text: "Pick one or more positions on the neck. You will be asked for the notes within these frets.",
     missing: "Pick a position to start.",
   },
   strings: {
     name: "Strings",
     text: "Pick one or more strings. You will be asked for the notes along them.",
+    textWithIntervals:
+      "Pick one or more strings. You will be asked for two notes together, the lower one on these strings.",
     missing: "Pick a string to start.",
   },
   chords: {
     name: "Chords",
-    text: "Pick positions and chord types. You will be asked for these chords on every root.",
-    missing: "Pick a position and a chord type to start.",
+    text: "Pick chord types, and positions on the neck. You will be asked for these chords on every root.",
+    missing: "Pick a chord type and a position to start.",
   },
 };
 const INSTRUCTIONS = {
@@ -77,9 +80,16 @@ function save() {
   }
 }
 
+// On the setup, beside Start.
 function showMessage(text, isError = false) {
   setText("message", text);
   element("message").classList.toggle("error", isError);
+}
+
+// While playing. A problem with the input takes the place of the advice.
+function showAdvice(advice) {
+  setText("advice", advice);
+  setText("problem", inputProblem(performance.now()));
 }
 
 function setText(id, text) {
@@ -88,18 +98,18 @@ function setText(id, text) {
   }
 }
 
-function showScreen(name, { title = "", text = "", back = "" } = {}) {
+function showScreen(name, back = "") {
   main.dataset.screen = name;
   main.removeAttribute("data-in-tune");
-  element("title").textContent = title;
-  element("text").textContent = text;
+  for (const id of ["title", "detail", "advice", "problem"]) {
+    element(id).textContent = "";
+  }
   element("back").textContent = back;
-  element("hearing").hidden = name === "setup";
-  element("tuner").hidden = name !== "setup";
-  showMessage("");
+  scrollTo(0, 0);
 }
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const list = new Intl.ListFormat("en-GB");
 
 // Setup
 
@@ -119,8 +129,9 @@ function press(container, isPressed, isAvailable = () => true, isShown = () => t
 function showChoices() {
   const choices = practice.choices();
   const { available, advanced } = choices;
-  const { text, missing } = DRILLS[choices.drill];
-  element("text").textContent = text;
+  const { text, textWithIntervals, missing } = DRILLS[choices.drill];
+  const hasIntervals = choices.drill === "strings" && choices.intervals.includes(true);
+  setText("text", hasIntervals ? textWithIntervals : text);
   press(element("drills"), (i) => Object.keys(DRILLS)[i] === choices.drill);
   for (const part of document.querySelectorAll("[data-drills]")) {
     part.hidden = !part.dataset.drills.split(" ").includes(choices.drill);
@@ -139,18 +150,64 @@ function showChoices() {
   }
   const kind = choices.drill === "chords" ? "chord types" : "scales";
   element("advanced").textContent = `${advanced ? "Fewer" : "More"} ${kind}`;
-  main.toggleAttribute("data-advanced", advanced);
+  setText("chosen-options", chosenOptions(choices));
 
   const { count, unit, staff: positions, key, part, places } = practice.preview();
   staff.showRange(positions, key);
   neck.highlight(part);
   neck.showPlaces(places);
+  setText("covers", covered(choices));
+  setText("count", count > 0 ? plural(count, unit) : "");
   element("go").disabled = count === 0;
   // The highest string has none above it for a second note.
-  const needsRoot = choices.drill === "strings" && choices.intervals.includes(true);
-  showMessage(
-    count > 0 ? plural(count, unit) : needsRoot ? "Pick a string for the lower note." : missing,
-  );
+  showMessage(count > 0 ? "" : hasIntervals ? "Pick a string for the lower note." : missing);
+}
+
+// The labels of those that are chosen from a list.
+const chosen = (labels, choices) => labels.filter((_, i) => choices[i]);
+const chosenIntervals = ({ intervals }) =>
+  chosen(catalogue.intervals.map(({ label }) => label), intervals);
+
+// What was chosen, in short.
+function covered(choices) {
+  const named = (word, labels) =>
+    labels.length === 0 ? "" : `${word}${labels.length === 1 ? "" : "s"} ${list.format(labels)}`;
+  switch (choices.drill) {
+    case "scales":
+      return [catalogue.roots[choices.root], catalogue.scales[choices.scale]]
+        .filter(Boolean)
+        .join(" ");
+    case "positions":
+      return named("Position", chosen(catalogue.positions, choices.positions));
+    case "strings":
+      return named("String", chosen(catalogue.strings, choices.strings));
+    default:
+      return [
+        list.format(chosen(catalogue.qualities, choices.qualities)),
+        named("position", chosen(catalogue.positions, choices.chordPositions)),
+      ]
+        .filter(Boolean)
+        .join(", ");
+  }
+}
+
+// What the closed options say.
+function chosenOptions(choices) {
+  const { drill, sharps, flats, topThree, hint } = choices;
+  const above = drill === "strings" ? chosenIntervals(choices) : [];
+  const parts = [];
+  if (drill === "positions" || drill === "strings") {
+    const signs = [sharps && "sharps", flats && "flats"].filter(Boolean);
+    parts.push(signs.length > 0 ? signs.join(" and ") : "no sharps or flats");
+  }
+  if (above.length > 0) {
+    parts.push(`${list.format(above)} above`);
+  }
+  if (drill === "chords" && topThree) {
+    parts.push("top 3 strings");
+  }
+  parts.push(hint ? "places shown after 5 s" : "places not shown");
+  return parts.join(", ");
 }
 
 function choose(change) {
@@ -193,10 +250,13 @@ async function closeInput() {
   await closing?.close();
 }
 
-// Opens the input that was used last. Returns whether that worked.
+// Opens the input that was used last, unless one is open. Returns whether that worked.
 async function listen() {
   if (isOpening) {
     return false;
+  }
+  if (microphone) {
+    return true;
   }
   isOpening = true;
   element("go").disabled = true;
@@ -228,18 +288,24 @@ function hear(samples) {
     return;
   }
   const level = practice.level();
-  element("level").value = level;
+  showLevel(level);
   if (level > SILENCE) {
     lastSound = now;
   }
 }
 
-function inputMessage(now) {
+function showLevel(level) {
+  const percent = Math.max(0, Math.min(100, 100 * (1 - level / QUIETEST)));
+  element("level").setAttribute("aria-valuenow", Math.round(percent));
+  element("level").style.setProperty("--level", `${percent}%`);
+}
+
+function inputProblem(now) {
   if (now - lastSound > 1000 * SILENCE_SECONDS) {
     return "Nothing to hear. Is this the right input?";
   }
   if (microphone && Object.values(microphone.processing).includes(true)) {
-    return "This browser changes the sound of the input, so some notes may be missed.";
+    return "This browser changes the sound, so notes may be missed.";
   }
   return "";
 }
@@ -266,11 +332,13 @@ async function start() {
     await stop();
     return;
   }
-  showScreen("practice", { back: "Finish" });
+  showScreen("practice", "Finish");
   revealed = "";
   shownNumber = 0;
   neck.showPlaces([]);
-  staff.endSession();
+  const choices = practice.choices();
+  const parts = { positions: choices.positions, strings: choices.strings }[choices.drill];
+  staff.startSession(practice.preview().staff, parts?.filter(Boolean).length > 1);
   drawSession();
   element("title").focus();
 }
@@ -289,14 +357,13 @@ function drawSession() {
     element("title").textContent = title;
     neck.highlight(part);
   }
-  const place = detail ? `${detail}. ` : "";
-  setText("text", `${place}${INSTRUCTIONS[state.unit]} ${state.answers} answered.`);
+  setText("detail", detail);
+  showAdvice(`${INSTRUCTIONS[state.unit]} ${state.answers} answered.`);
   const places = JSON.stringify(state.places);
   if (places !== revealed) {
     revealed = places;
     neck.showPlaces(state.places);
   }
-  showMessage(inputMessage(now));
   requestAnimationFrame(drawSession);
 }
 
@@ -306,7 +373,8 @@ async function openTuner() {
   if (!(await listen())) {
     return;
   }
-  showScreen("tuner", { back: "Done" });
+  showScreen("tuner", "Done");
+  element("tuned").disabled = practice.preview().count === 0;
   neck.showPlaces([]);
   neck.highlight(null);
   tuning = null;
@@ -322,13 +390,12 @@ function drawTuner() {
   tuningScale.show(tuning);
   main.toggleAttribute("data-in-tune", tuning?.inTune ?? false);
   setText("title", tuning ? stringNames[tuning.string] : "Tuner");
-  setText("text", tuning ? tuningAdvice(tuning) : TUNER_TEXT);
+  showAdvice(tuning ? tuningAdvice(tuning) : TUNER_TEXT);
   const string = tuning?.string ?? null;
   if (string !== tunedString) {
     tunedString = string;
     neck.highlight(tuning && { frets: null, strings: [string] });
   }
-  showMessage(inputMessage(performance.now()));
   requestAnimationFrame(drawTuner);
 }
 
@@ -406,16 +473,20 @@ for (const name of CHECKBOXES) {
 }
 element("advanced").onclick = () => choose((choices) => (choices.advanced = !choices.advanced));
 element("go").onclick = start;
+element("tuned").onclick = start;
 element("back").onclick = goBack;
 element("tuner").onclick = openTuner;
 element("theme").onclick = toggleTheme;
 element("input").onchange = async ({ target }) => {
   const deviceId = target.value;
+  isOpening = true;
   await closeInput();
   try {
     await openInput(deviceId);
   } catch (error) {
     await stop(error.message);
+  } finally {
+    isOpening = false;
   }
   if (main.dataset.screen === "setup") {
     await closeInput(); // the player went back in the meantime
@@ -428,7 +499,7 @@ document.addEventListener("keydown", (event) => {
     return;
   }
   if (event.key === "Enter") {
-    if (isOn("button")) {
+    if (isOn("button, summary")) {
       return; // which it clicks
     }
     if (main.dataset.screen === "setup") {
@@ -454,5 +525,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+showLevel(QUIETEST);
 showTheme();
+main.hidden = false;
 showSetup();

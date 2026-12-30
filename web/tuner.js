@@ -3,7 +3,6 @@ import { drawing, svg } from "./svg.js";
 const REACH = 50; // cents, to each side
 const TICK = 10;
 const MARGIN = 28; // left and right, for the marker at an end
-const TICK_HEIGHT = 22;
 
 // The scale that shows how far a string is out of tune. It takes the place of
 // the staff.
@@ -44,13 +43,15 @@ export class TuningScale {
   }
 
   #draw(root, y, inTuneCents) {
+    // The labels are 2.8 ticks below the middle.
+    const tickHeight = Math.min(34, y / 3.4);
     const parts = [
       svg("rect", {
         class: "in-tune-zone",
         x: this.#x(-inTuneCents),
-        y: y - 2 * TICK_HEIGHT,
+        y: y - 2 * tickHeight,
         width: this.#x(inTuneCents) - this.#x(-inTuneCents),
-        height: 4 * TICK_HEIGHT,
+        height: 4 * tickHeight,
       }),
       svg("rect", {
         class: "line",
@@ -61,20 +62,20 @@ export class TuningScale {
       }),
     ];
     for (let cents = -REACH; cents <= REACH; cents += TICK) {
-      const height = cents === 0 ? 4 * TICK_HEIGHT : TICK_HEIGHT;
+      const height = cents === 0 ? 4 * tickHeight : tickHeight;
       const x = this.#x(cents) - 1;
       parts.push(svg("rect", { class: "line", x, y: y - height / 2, width: 2, height }));
     }
     const label = (cents, text, anchor) =>
       svg(
         "text",
-        { class: "scale-end", x: this.#x(cents), y: y + 2.8 * TICK_HEIGHT, "text-anchor": anchor },
+        { class: "scale-end", x: this.#x(cents), y: y + 2.8 * tickHeight, "text-anchor": anchor },
         text,
       );
     parts.push(label(-REACH, `${REACH} cents flat`, "start"));
     parts.push(label(REACH, `${REACH} cents sharp`, "end"));
 
-    this.#marker = svg("circle", { class: "tuning-marker", cy: y, r: 14 });
+    this.#marker = svg("circle", { class: "tuning-marker", cy: y, r: Math.min(20, tickHeight * 0.75) });
     root.replaceChildren(...parts, this.#marker);
     this.#place();
   }

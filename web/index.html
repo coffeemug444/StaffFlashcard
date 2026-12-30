@@ -2,63 +2,101 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Staff Flashcard</title>
     <meta name="description" content="Learn where the notes on the staff are on the guitar." />
     <link rel="preload" href="fonts/music.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="preload" href="fonts/Figtree.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="style.css" />
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <header>
-      <h1>Staff Flashcard</h1>
-      <div id="hearing" hidden>
-        <label for="input">Input</label>
-        <select id="input"></select>
-        <meter id="level" min="-60" max="0" value="-60" aria-label="Input level"></meter>
-      </div>
-      <button id="tuner" class="quiet" type="button">Tuner</button>
-      <button id="theme" class="quiet" type="button"></button>
-    </header>
-
-    <!-- The staff and the neck stay where they are, and the tuner's scale takes the place of
-         the staff; data-screen says what is shown. -->
-    <main data-screen="setup">
-      <div class="words">
-        <div id="drills" class="on-setup drills" role="group" aria-label="What to practise"></div>
-        <h2 id="title" class="on-practice on-tuner" tabindex="-1"></h2>
+    <!-- data-screen says what is shown: the setup, the practice or the tuner. The staff and the
+         neck are the same on each; the tuner's scale takes the place of the staff. app.js shows
+         it all once it works. -->
+    <main data-screen="setup" hidden>
+      <div class="panel on-setup">
+        <h1>Staff Flashcard</h1>
+        <div id="drills" role="group" aria-label="What to practise"></div>
         <p id="text"></p>
-      </div>
-      <div id="staff" class="on-setup on-practice"></div>
-      <div id="tuning" class="on-tuner"></div>
-      <div id="neck"></div>
 
-      <div class="below-neck">
         <!-- data-drills says which drills have the choice; app.js fills in the buttons. -->
-        <div class="on-setup choices">
-          <div id="positions" data-drills="positions" class="frets" role="group" aria-label="Positions"></div>
-          <div id="chordPositions" data-drills="chords" class="frets" role="group" aria-label="Positions"></div>
-          <div id="root" data-drills="scales" class="toggles even" role="group" aria-label="Root"></div>
-          <div id="scale" data-drills="scales" class="toggles" role="group" aria-label="Scale"></div>
-          <div id="strings" data-drills="strings" class="toggles" role="group" aria-label="Strings"></div>
-          <div id="qualities" data-drills="chords" class="toggles" role="group" aria-label="Chord types"></div>
+        <div class="choices">
+          <div data-drills="scales">
+            <h2 id="root-label">Root</h2>
+            <div id="root" class="toggles" role="group" aria-labelledby="root-label"></div>
+          </div>
+          <div data-drills="scales">
+            <h2 id="scale-label">Scale</h2>
+            <div id="scale" class="toggles" role="group" aria-labelledby="scale-label"></div>
+          </div>
+          <div data-drills="strings">
+            <h2 id="strings-label">Strings</h2>
+            <div id="strings" class="toggles" role="group" aria-labelledby="strings-label"></div>
+          </div>
+          <div data-drills="chords">
+            <h2 id="qualities-label">Chord types</h2>
+            <div id="qualities" class="toggles" role="group" aria-labelledby="qualities-label"></div>
+          </div>
           <button id="advanced" data-drills="scales chords" class="quiet" type="button"></button>
-          <label data-drills="chords"><input type="checkbox" id="topThree" /> Top 3 strings only</label>
-          <label data-drills="positions strings"><input type="checkbox" id="sharps" /> Sharps</label>
-          <label data-drills="positions strings"><input type="checkbox" id="flats" /> Flats</label>
-          <div data-drills="strings" class="with-label">
-            <span id="intervals-label">Add a second note above it</span>
+        </div>
+
+        <details id="options">
+          <summary><b>Options</b> <span id="chosen-options"></span></summary>
+          <div class="checks" data-drills="positions strings">
+            <label><input type="checkbox" id="sharps" /> Sharps</label>
+            <label><input type="checkbox" id="flats" /> Flats</label>
+          </div>
+          <div data-drills="strings">
+            <h2 id="intervals-label">Add a second note above it</h2>
             <div id="intervals" class="toggles" role="group" aria-labelledby="intervals-label"></div>
           </div>
+          <label data-drills="chords"><input type="checkbox" id="topThree" /> Top 3 strings only</label>
+          <label><input type="checkbox" id="hint" /> Show me where to play after 5 seconds</label>
+        </details>
+
+        <div class="start">
+          <p id="message" role="status"></p>
+          <button id="go" type="button" class="primary">Start practice</button>
         </div>
       </div>
 
-      <div class="actions">
-        <button id="back" type="button" class="on-practice on-tuner"></button>
-        <label class="on-setup"><input type="checkbox" id="hint" /> Show me where to play after 5 seconds</label>
-        <p id="message" role="status"></p>
-        <button id="go" type="button" class="primary on-setup">Start practice</button>
+      <div class="tools on-setup">
+        <button id="tuner" class="quiet" type="button">Tuner</button>
+        <button id="theme" class="quiet" type="button"></button>
+      </div>
+
+      <div class="bar on-practice on-tuner">
+        <button id="back" type="button"></button>
+        <div class="asked">
+          <h2 id="title" tabindex="-1"></h2>
+          <p id="detail"></p>
+          <p id="problem" role="status"></p>
+          <p id="advice"></p>
+        </div>
+        <div id="hearing">
+          <label for="input">Input</label>
+          <select id="input"></select>
+          <div id="level" role="meter" aria-label="Input level" aria-valuemin="0" aria-valuemax="100"></div>
+        </div>
+        <button id="tuned" type="button" class="primary on-tuner">Start practice</button>
+      </div>
+
+      <div class="card staff-card on-setup on-practice">
+        <p class="covers on-setup"><b id="covers"></b> <span id="count"></span></p>
+        <div id="staff"></div>
+      </div>
+      <div class="card tuning-card on-tuner">
+        <div id="tuning"></div>
+      </div>
+      <div class="card neck-card">
+        <!-- Each position stands on the fret of the index finger. -->
+        <div id="positions" data-drills="positions" class="toggles frets on-setup" role="group" aria-label="Positions"></div>
+        <div id="chordPositions" data-drills="chords" class="toggles frets on-setup" role="group" aria-label="Positions"></div>
+        <div id="neck"></div>
       </div>
     </main>
+    <!-- Only seen if the page above does not appear, whatever the reason. -->
+    <p class="not-loaded">Staff Flashcard did not load. Reload the page to try again.</p>
   </body>
 </html>

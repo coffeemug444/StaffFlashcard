@@ -21,9 +21,8 @@ endfunction()
 foreach(file IN ITEMS
         app.js
         captureWorklet.js
-        fonts/Edwin-Bold.woff2
-        fonts/Edwin-LICENSE.txt
-        fonts/Edwin-Roman.woff2
+        fonts/Figtree-LICENSE.txt
+        fonts/Figtree.woff2
         index.html
         microphone.js
         microphoneTest.css
