@@ -13,3 +13,6 @@ tests/recordings/*/*.actual
 tests/recordings/*/piece.musicxml
 
 __pycache__
+
+# Where tools/deploy_web.sh copies the web app
+deploy.conf

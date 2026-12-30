@@ -11,6 +11,7 @@
 - `resource/font.ttf` is copied to `build/bin` at configure time.
 - Options: `-DSTAFF_AUDIO_DEBUG=ON` logs note detection to stderr; `-DSTAFF_PROFILING=ON` adds gprof instrumentation.
 - Web build, with Emscripten (`source ~/.local/share/emsdk/emsdk_env.sh` first): `emcmake cmake -S . -B build-web && cmake --build build-web -j`. It leaves out SFML and the desktop app, and builds the core, the tests (`ctest --test-dir build-web` runs them, the recordings too, in Node) and the page in `build-web/web`. Serve that folder, e.g. `python3 -m http.server --bind 127.0.0.1 -d build-web/web`: browsers only allow the microphone on `localhost` or over https.
+- `tools/deploy_web.sh` builds and tests the web app and copies it to the server with `rsync`; `--dry-run` only lists what would be copied. The server is named in `deploy.conf`, which git ignores: the repository is public. This publishes, so only run it when asked to.
 - Windows cross-build: `cmake -S . -B build-windows -DCMAKE_TOOLCHAIN_FILE=$PWD/cmake/mingw-w64-toolchain.cmake`.
 - `build/tools/follow-recording [--all] PIECE RECORDING` (`src/tools/followRecording.cpp`) follows a piece through a recording as the app would and prints when it moved on.
 - `build/bin/StaffFlashcard --piece-info [--steps] FILE` (`src/pieceInfo.cpp`, called from `main` before anything of the app is made) reads a MusicXML file as the app does and prints what it found, without opening a window. On Windows the app has no console, so there this only prints into a pipe or a file.
