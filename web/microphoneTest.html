@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StaffFlashcard: microphone test</title>
+    <link rel="stylesheet" href="microphoneTest.css" />
+    <script type="module" src="microphoneTest.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Microphone test</h1>
+      <p>
+        Checks whether this browser hears a guitar well enough. The sound is analysed on this
+        device and sent nowhere.
+      </p>
+
+      <div class="controls">
+        <label>Input <select id="input"><option value="">Default</option></select></label>
+        <button id="listen" disabled>Start listening</button>
+        <button id="save" disabled>Save recording</button>
+      </div>
+      <p id="message" role="alert" hidden></p>
+
+      <section>
+        <h2>Level</h2>
+        <meter id="level" min="-60" max="0" low="-45" value="-60"></meter>
+        <span id="clipped" hidden>Too loud: the sound is cut off</span>
+      </section>
+
+      <section>
+        <h2>Sounding now</h2>
+        <p id="sounding">–</p>
+      </section>
+
+      <section>
+        <h2>Struck notes</h2>
+        <p class="hint">What following a piece goes by. Each note should appear once when struck.</p>
+        <ol id="struck"></ol>
+      </section>
+
+      <section>
+        <h2>What the browser does to the sound</h2>
+        <p class="hint">All of these should be off.</p>
+        <dl id="processing"></dl>
+      </section>
+    </main>
+  </body>
+</html>

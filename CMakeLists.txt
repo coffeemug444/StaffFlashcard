@@ -68,6 +68,7 @@ add_library(flashcard_core STATIC
     src/game/practiceSelection.cpp
     src/game/practiceSession.cpp
     src/game/progress.cpp
+    src/game/sessionListener.cpp
     src/game/sessionSummary.cpp
     src/game/settings.cpp
     src/music/chords.cpp

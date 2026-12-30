@@ -10,6 +10,18 @@ You need CMake 3.28 or newer, a C++23 compiler, and an internet connection for t
 
 Run the tests with `ctest --test-dir build --output-on-failure`.
 
+## In the browser ##
+
+The program is moving to the browser. So far it has one drill there, the notes of the fret positions. With [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) installed:
+
+`emcmake cmake -S . -B build-web && cmake --build build-web -j`
+
+`python3 -m http.server --bind 127.0.0.1 -d build-web/web`
+
+Then open http://localhost:8000. The sound is analysed on your own computer and sent nowhere.
+
+The text is set in [Edwin](https://github.com/MuseScoreFonts/Edwin), under the SIL Open Font License.
+
 # Usage #
 Run `build/bin/StaffFlashcard`. Choose the audio input connected to your guitar: the app listens to it and shows its input level, so you can check that it is the right one before you continue. The last working device is remembered and used straight away the next time. The last selection for each exercise type, your settings, the window's size and position, and your results are also remembered. Everything is stored in `staff_flashcard.dat` next to the program.
 

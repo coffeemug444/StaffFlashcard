@@ -3,47 +3,49 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>StaffFlashcard: microphone test</title>
+    <title>Staff Flashcard</title>
+    <meta name="description" content="Learn where the notes on the staff are on the guitar." />
+    <link rel="preload" href="fonts/music.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="stylesheet" href="style.css" />
-    <script type="module" src="microphoneTest.js"></script>
+    <script type="module" src="app.js"></script>
   </head>
   <body>
-    <main>
-      <h1>Microphone test</h1>
-      <p>
-        Checks whether this browser hears a guitar well enough. The sound is analysed on this
-        device and sent nowhere.
-      </p>
-
-      <div class="controls">
-        <label>Input <select id="input"><option value="">Default</option></select></label>
-        <button id="listen" disabled>Start listening</button>
-        <button id="save" disabled>Save recording</button>
+    <header>
+      <h1>Staff Flashcard</h1>
+      <div id="hearing" hidden>
+        <label for="input">Input</label>
+        <select id="input"></select>
+        <meter id="level" min="-60" max="0" value="-60" aria-label="Input level"></meter>
       </div>
-      <p id="message" role="alert" hidden></p>
+      <button id="theme" class="quiet" type="button"></button>
+    </header>
 
-      <section>
-        <h2>Level</h2>
-        <meter id="level" min="-60" max="0" low="-45" value="-60"></meter>
-        <span id="clipped" hidden>Too loud: the sound is cut off</span>
-      </section>
+    <!-- The staff and the neck stay where they are; data-screen says what else is shown. -->
+    <main data-screen="setup">
+      <div class="words">
+        <h2 id="title" tabindex="-1"></h2>
+        <p id="text"></p>
+      </div>
+      <div id="staff"></div>
+      <div id="neck"></div>
 
-      <section>
-        <h2>Sounding now</h2>
-        <p id="sounding">–</p>
-      </section>
+      <div class="below-neck">
+        <div id="positions" class="on-setup positions" role="group" aria-label="Positions"></div>
+        <div class="on-setup options">
+          <label><input type="checkbox" id="sharps" /> Sharps</label>
+          <label><input type="checkbox" id="flats" /> Flats</label>
+          <label><input type="checkbox" id="hint" /> Show me where to play after 5 seconds</label>
+        </div>
+        <p class="on-summary legend">
+          1 s or less <span id="heat" aria-hidden="true"></span> 5 s or more
+        </p>
+      </div>
 
-      <section>
-        <h2>Struck notes</h2>
-        <p class="hint">What following a piece goes by. Each note should appear once when struck.</p>
-        <ol id="struck"></ol>
-      </section>
-
-      <section>
-        <h2>What the browser does to the sound</h2>
-        <p class="hint">All of these should be off.</p>
-        <dl id="processing"></dl>
-      </section>
+      <div class="actions">
+        <button id="back" type="button" class="on-practice on-summary"></button>
+        <p id="message" role="status"></p>
+        <button id="go" type="button" class="primary on-setup on-summary"></button>
+      </div>
     </main>
   </body>
 </html>

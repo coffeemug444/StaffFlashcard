@@ -4,9 +4,19 @@
 // at `processing` of the opened microphone.
 const PROCESSING = ["echoCancellation", "noiseSuppression", "autoGainControl", "voiceIsolation"];
 
+// Why an input cannot be opened, by the name of the browser's error.
+const REASONS = {
+  NotAllowedError: "This page may not use the microphone. Allow it next to the address, then try again.",
+  NotFoundError: "No microphone was found. Connect one, then try again.",
+  NotReadableError: "The microphone could not be opened. Another program may be using it.",
+};
+
 // The inputs to choose from. Browsers only name them once the page was allowed
 // to listen.
 export async function listInputs() {
+  if (!navigator.mediaDevices) {
+    return [];
+  }
   const devices = await navigator.mediaDevices.enumerateDevices();
   return devices.filter((device) => device.kind === "audioinput" && device.deviceId);
 }
@@ -25,7 +35,9 @@ export async function openMicrophone({ deviceId, sampleRate, onSamples, onLost }
   if (deviceId) {
     audio.deviceId = { exact: deviceId };
   }
-  const stream = await navigator.mediaDevices.getUserMedia({ audio });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio }).catch((error) => {
+    throw new Error(REASONS[error.name] ?? `The microphone could not be opened: ${error.message}`);
+  });
   const [track] = stream.getAudioTracks();
 
   let context;

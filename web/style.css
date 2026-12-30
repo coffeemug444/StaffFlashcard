@@ -1,87 +1,518 @@
-:root {
-  color-scheme: light dark;
-  --muted: light-dark(#5c5c5c, #a8a8a8);
-  --good: light-dark(#1a6b34, #7fd69a);
-  --bad: light-dark(#a8201a, #ff9a8f);
-  font: 1rem/1.5 system-ui, sans-serif;
+@font-face {
+  font-family: "Edwin";
+  src: url("fonts/Edwin-Roman.woff2") format("woff2");
+  font-display: swap;
 }
 
+@font-face {
+  font-family: "Edwin";
+  font-weight: bold;
+  src: url("fonts/Edwin-Bold.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Music";
+  src: url("fonts/music.ttf");
+  font-display: block;
+}
+
+/* Cream sheet music on a walnut stand. */
+:root {
+  color-scheme: light;
+  --background: rgb(243 234 216);
+  --field: rgb(250 244 231);
+  --edge: rgb(207 188 156);
+  --text: rgb(43 35 28);
+  --text-secondary: rgb(92 76 60);
+  --text-muted: rgb(116 98 79);
+  --text-error: rgb(170 44 32);
+  --title: rgb(122 70 38);
+  --staff-line: rgb(128 110 92);
+  --clef: rgb(62 50 40);
+  --note: rgb(30 25 22);
+  --glow: rgb(58 150 76);
+  --ghost: rgb(176 72 48);
+  --board: rgb(211 180 137);
+  --fret: rgb(158 126 88);
+  --string: rgb(104 82 60);
+  --inlay: rgb(236 217 184);
+  --region: rgb(138 90 54 / 0.32);
+  --marker: rgb(128 44 24);
+  --heat-fast: rgb(246 222 200);
+  --heat-slow: rgb(128 28 12);
+  --button: rgb(235 223 199);
+  --button-hover: rgb(226 209 178);
+  --chosen: rgb(138 90 54);
+  --chosen-hover: rgb(154 104 66);
+  --on-chosen: rgb(253 247 234);
+  --primary: rgb(46 110 72);
+  --primary-hover: rgb(56 128 84);
+  --on-primary: rgb(253 247 234);
+}
+
+/* The same by lamplight. */
+:root[data-theme="night"] {
+  color-scheme: dark;
+  --background: rgb(30 24 20);
+  --field: rgb(38 31 26);
+  --edge: rgb(88 72 58);
+  --text: rgb(240 230 212);
+  --text-secondary: rgb(196 180 156);
+  --text-muted: rgb(150 134 114);
+  --text-error: rgb(236 120 100);
+  --title: rgb(218 164 116);
+  --staff-line: rgb(140 122 102);
+  --clef: rgb(226 212 190);
+  --note: rgb(246 238 222);
+  --glow: rgb(110 196 128);
+  --ghost: rgb(224 116 88);
+  --board: rgb(84 62 43);
+  --fret: rgb(142 116 86);
+  --string: rgb(178 158 130);
+  --inlay: rgb(158 130 98);
+  --region: rgb(218 164 116 / 0.3);
+  --marker: rgb(244 176 112);
+  --heat-fast: rgb(112 84 60);
+  --heat-slow: rgb(255 150 96);
+  --button: rgb(54 44 36);
+  --button-hover: rgb(68 55 45);
+  --chosen: rgb(150 98 58);
+  --chosen-hover: rgb(166 112 70);
+  --on-chosen: rgb(240 230 212);
+  --primary: rgb(58 130 86);
+  --primary-hover: rgb(70 146 98);
+  --on-primary: rgb(250 246 236);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  color: var(--text);
+  font: 1.0625rem/1.5 "Edwin", "Century Schoolbook", serif;
+}
+
+header,
 main {
-  max-width: 40rem;
+  width: 100%;
+  max-width: 62rem;
   margin: 0 auto;
-  padding: 1.5rem 1rem;
+  padding: 0 1.25rem;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding-block: 0.75rem;
 }
 
 h1 {
-  font-size: 1.5rem;
+  font-size: 1.0625rem;
+  margin: 0 auto 0 0;
+  white-space: nowrap;
+}
+
+/* The staff takes what the rest leaves. */
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 1.25rem;
+}
+
+.words {
+  min-height: 5.5rem;
 }
 
 h2 {
-  font-size: 1rem;
-  margin: 1.5rem 0 0.25rem;
-}
-
-.controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-}
-
-button,
-select {
-  font: inherit;
-  padding: 0.4rem 0.8rem;
-  max-width: 100%;
-}
-
-.hint {
-  color: var(--muted);
-  margin: 0;
-}
-
-meter {
-  width: 100%;
-  height: 1.25rem;
-}
-
-#message,
-#clipped,
-.on {
-  color: var(--bad);
-}
-
-.off {
-  color: var(--good);
-}
-
-#sounding {
-  font-size: 3rem;
+  font-size: 1.75rem;
   line-height: 1.2;
-  margin: 0;
-}
-
-#struck {
-  list-style: none;
-  padding: 0;
-  height: 14rem;
-  overflow-y: auto;
-  font-variant-numeric: tabular-nums;
-}
-
-#struck time {
-  display: inline-block;
-  width: 5rem;
-  color: var(--muted);
-}
-
-dl {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.1rem 1rem;
+  color: var(--title);
   margin: 0.25rem 0;
 }
 
-dd {
+h2:focus {
+  outline: none;
+}
+
+.words p {
   margin: 0;
+  max-width: 44rem;
+  color: var(--text-secondary);
+}
+
+#staff {
+  flex: 1 1 15rem;
+  min-height: 13rem;
+  max-height: 26rem;
+}
+
+#neck {
+  flex: none;
+  height: clamp(7rem, 22vh, 11rem);
+  margin-top: 0.75rem;
+}
+
+#staff svg,
+#neck svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* What the staff is made of. */
+.music {
+  font-family: "Music";
+}
+
+.line {
+  fill: var(--staff-line);
+}
+
+.clef {
+  fill: var(--clef);
+}
+
+.note {
+  fill: var(--note);
+}
+
+.covered {
+  fill: var(--title);
+}
+
+.glow {
+  fill: var(--glow);
+  stroke: var(--glow);
+  stroke-width: 7;
+  filter: blur(7px);
+}
+
+.ghosts :is(.note, .line) {
+  fill: var(--ghost);
+}
+
+.target,
+.played {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.played .note {
+  fill: var(--glow);
+}
+
+.played .line {
+  display: none;
+}
+
+.label {
+  fill: var(--text);
+  font-weight: bold;
+  text-anchor: middle;
+}
+
+.label.detail {
+  fill: var(--text-secondary);
+  font-weight: normal;
+  font-size: 0.9375rem;
+}
+
+/* What the neck is made of. */
+.board {
+  fill: var(--board);
+}
+
+.region {
+  fill: var(--region);
+}
+
+.inlay {
+  fill: var(--inlay);
+}
+
+.fret {
+  fill: var(--fret);
+}
+
+.string {
+  fill: var(--string);
+}
+
+.marker {
+  fill: var(--marker);
+}
+
+/* One that shows how quickly it was found, unlike the dots of the neck. */
+.marker.timed {
+  stroke: var(--text);
+  stroke-width: 1.5;
+}
+
+.name,
+.number {
+  fill: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.name {
+  dominant-baseline: central;
+}
+
+.number {
+  text-anchor: middle;
+}
+
+:is(.name, .number).chosen {
+  fill: var(--text);
+  font-weight: bold;
+}
+
+/* Controls. */
+button,
+select {
+  font: inherit;
+  color: var(--text);
+  background: var(--button);
+  border: 1px solid var(--edge);
+  border-radius: 0.375rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 1.25rem;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--button-hover);
+}
+
+button.primary {
+  background: var(--primary);
+  border-color: transparent;
+  color: var(--on-primary);
+}
+
+button.primary:hover {
+  background: var(--primary-hover);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.quiet {
+  background: none;
+  border-color: transparent;
+  color: var(--text-secondary);
+  padding-inline: 0.5rem;
+}
+
+button.quiet:hover {
+  color: var(--text);
+}
+
+:focus-visible {
+  outline: 3px solid var(--glow);
+  outline-offset: 2px;
+}
+
+#hearing {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+#input {
+  min-width: 0;
+  max-width: 16rem;
+  min-height: 2.25rem;
+  padding: 0 0.5rem;
+  background: var(--field);
+}
+
+#level {
+  width: 5rem;
+  flex: none;
+}
+
+/* As high on every screen, so that the staff and the neck do not move. */
+.below-neck {
+  min-height: 6.5rem;
+}
+
+/* Each position hangs from the fret of the index finger. */
+.positions {
+  display: grid;
+  grid-template-columns: var(--fret-columns);
+}
+
+.positions button {
+  min-width: 0;
+  margin: 0.25rem 1px 0;
+  padding: 0;
+  border-radius: 0 0 0.75rem 0.75rem;
+}
+
+.positions button:first-child {
+  grid-column: 2;
+}
+
+.positions button[aria-pressed="true"] {
+  background: var(--chosen);
+  border-color: var(--chosen);
+  color: var(--on-chosen);
+}
+
+.positions button[aria-pressed="true"]:hover {
+  background: var(--chosen-hover);
+}
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 2rem;
+  margin-top: 0.75rem;
+}
+
+.options label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.5rem;
+  cursor: pointer;
+}
+
+input[type="checkbox"] {
+  width: 1.2rem;
+  height: 1.2rem;
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.legend {
+  margin: 0.5rem 0 0;
+  text-align: right;
+  color: var(--text-muted);
+}
+
+#heat {
+  display: inline-flex;
+  gap: 0.3rem;
+  margin: 0 0.4rem;
+  vertical-align: -0.1em;
+}
+
+#heat span {
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  border: 1px solid var(--fret);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.75rem;
+  min-height: 2.75rem;
+}
+
+#message {
+  flex: 1;
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+#message.error {
+  color: var(--text-error);
+}
+
+main[data-screen="setup"] :is(.on-practice, .on-summary):not(.on-setup),
+main[data-screen="practice"] :is(.on-setup, .on-summary):not(.on-practice),
+main[data-screen="summary"] :is(.on-setup, .on-practice):not(.on-summary) {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  header {
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  #hearing {
+    order: 1;
+    width: 100%;
+  }
+
+  #hearing label {
+    display: none;
+  }
+
+  #input {
+    flex: 1;
+    max-width: none;
+  }
+
+  #staff {
+    min-height: 11rem;
+  }
+
+  .below-neck {
+    min-height: 0;
+  }
+
+  /* The frets are too narrow here to hang a button from each. */
+  .positions {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.375rem;
+    margin-top: 0.5rem;
+  }
+
+  .positions button {
+    margin: 0;
+    border-radius: 0.375rem;
+  }
+
+  .positions button:first-child {
+    grid-column: auto;
+  }
+
+  .actions {
+    flex-wrap: wrap;
+  }
+
+  #message:empty {
+    display: none;
+  }
+
+  #message {
+    flex-basis: 100%;
+    order: -1;
+  }
+
+  .actions button {
+    flex: 1;
+  }
+
+  .legend {
+    text-align: left;
+    font-size: 0.9375rem;
+  }
 }

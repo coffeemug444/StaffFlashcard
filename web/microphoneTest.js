@@ -109,7 +109,7 @@ async function change(action, message = "") {
   try {
     await action();
   } catch (error) {
-    showMessage(`Could not listen: ${error.message}`);
+    showMessage(error.message);
   }
   controls.forEach((control) => (control.disabled = false));
   element("listen").textContent = microphone ? "Stop" : "Start listening";
