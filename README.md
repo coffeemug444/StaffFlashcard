@@ -12,7 +12,7 @@ Run the tests with `ctest --test-dir build --output-on-failure`.
 
 ## In the browser ##
 
-The program is moving to the browser. So far it has the drills there: scales, fret positions, strings with their intervals, and chords. With [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) installed:
+The program is moving to the browser. There it has the drills (scales, fret positions, strings with their intervals, and chords) and the tuner. Following pieces and the results screens are only in the desktop program. With [Emscripten](https://emscripten.org/docs/getting_started/downloads.html) installed:
 
 `emcmake cmake -S . -B build-web && cmake --build build-web -j`
 

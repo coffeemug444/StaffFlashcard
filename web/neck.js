@@ -4,14 +4,12 @@ const OPEN_WIDTH = 40; // left of the nut: string names, and open strings that a
 const NUMBERS_HEIGHT = 20;
 const INLAY_FRETS = [3, 5, 7, 9];
 const DOUBLE_INLAY_FRET = 12;
-const QUICK_SECONDS = 1;
-const SLOW_SECONDS = 5;
 
 const isIn = (numbers, number) => numbers === null || numbers.includes(number);
 
 // The neck of the guitar, lying down with the low E string at the bottom. It
 // stays where it is on every screen, and shows which part of it is practised,
-// where to play a note, or how quickly each place was found.
+// where to play a note, or which string is tuned.
 export class Neck {
   #strings; // their names, from the low E
   #frets; // how many
@@ -41,8 +39,8 @@ export class Neck {
     this.#redraw();
   }
 
-  // Each place is { string, fret }, with `seconds` if it shows how quickly it
-  // was found, or `root` if it belongs to a scale: whether it is the root.
+  // Each place is { string, fret }, with `root` if it belongs to a scale: whether
+  // it is the root.
   showPlaces(places) {
     this.#places = places;
     this.#redraw();
@@ -118,25 +116,17 @@ export class Neck {
       const chosen = open ? "name chosen" : "name";
       parts.push(svg("text", { class: chosen, x: 7, y }, name));
     });
-    for (const { string, fret, seconds, root } of this.#places) {
-      const kind = seconds !== undefined ? "timed" : root === false ? "scale" : "";
-      const marker = svg("circle", {
-        class: `marker ${kind}`,
-        cx: middle(fret),
-        cy: stringY(string),
-        r: Math.min(gap * 0.44, 12) * (kind === "scale" ? 0.7 : 1),
-      });
-      if (seconds !== undefined) {
-        marker.style.fill = heatColor(seconds);
-      }
-      parts.push(marker);
+    for (const { string, fret, root: isRoot } of this.#places) {
+      const isSmall = isRoot === false;
+      parts.push(
+        svg("circle", {
+          class: isSmall ? "marker scale" : "marker",
+          cx: middle(fret),
+          cy: stringY(string),
+          r: Math.min(gap * 0.44, 12) * (isSmall ? 0.7 : 1),
+        }),
+      );
     }
     root.replaceChildren(...parts);
   }
-}
-
-export function heatColor(seconds) {
-  const heat = (seconds - QUICK_SECONDS) / (SLOW_SECONDS - QUICK_SECONDS);
-  const percent = 100 * Math.max(0, Math.min(1, heat));
-  return `color-mix(in srgb, var(--heat-slow) ${percent}%, var(--heat-fast))`;
 }

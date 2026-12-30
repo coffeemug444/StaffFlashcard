@@ -17,17 +17,20 @@
         <select id="input"></select>
         <meter id="level" min="-60" max="0" value="-60" aria-label="Input level"></meter>
       </div>
+      <button id="tuner" class="quiet" type="button">Tuner</button>
       <button id="theme" class="quiet" type="button"></button>
     </header>
 
-    <!-- The staff and the neck stay where they are; data-screen says what else is shown. -->
+    <!-- The staff and the neck stay where they are, and the tuner's scale takes the place of
+         the staff; data-screen says what is shown. -->
     <main data-screen="setup">
       <div class="words">
         <div id="drills" class="on-setup drills" role="group" aria-label="What to practise"></div>
-        <h2 id="title" class="on-practice on-summary" tabindex="-1"></h2>
+        <h2 id="title" class="on-practice on-tuner" tabindex="-1"></h2>
         <p id="text"></p>
       </div>
-      <div id="staff"></div>
+      <div id="staff" class="on-setup on-practice"></div>
+      <div id="tuning" class="on-tuner"></div>
       <div id="neck"></div>
 
       <div class="below-neck">
@@ -48,16 +51,13 @@
             <div id="intervals" class="toggles" role="group" aria-labelledby="intervals-label"></div>
           </div>
         </div>
-        <p id="legend" class="on-summary legend">
-          1 s or less <span id="heat" aria-hidden="true"></span> 5 s or more
-        </p>
       </div>
 
       <div class="actions">
-        <button id="back" type="button" class="on-practice on-summary"></button>
+        <button id="back" type="button" class="on-practice on-tuner"></button>
         <label class="on-setup"><input type="checkbox" id="hint" /> Show me where to play after 5 seconds</label>
         <p id="message" role="status"></p>
-        <button id="go" type="button" class="primary on-setup on-summary"></button>
+        <button id="go" type="button" class="primary on-setup">Start practice</button>
       </div>
     </main>
   </body>

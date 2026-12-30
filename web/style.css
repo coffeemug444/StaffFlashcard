@@ -39,8 +39,6 @@
   --inlay: rgb(236 217 184);
   --region: rgb(138 90 54 / 0.32);
   --marker: rgb(128 44 24);
-  --heat-fast: rgb(246 222 200);
-  --heat-slow: rgb(128 28 12);
   --button: rgb(235 223 199);
   --button-hover: rgb(226 209 178);
   --chosen: rgb(138 90 54);
@@ -73,8 +71,6 @@
   --inlay: rgb(158 130 98);
   --region: rgb(218 164 116 / 0.3);
   --marker: rgb(244 176 112);
-  --heat-fast: rgb(112 84 60);
-  --heat-slow: rgb(255 150 96);
   --button: rgb(54 44 36);
   --button-hover: rgb(68 55 45);
   --chosen: rgb(150 98 58);
@@ -124,7 +120,7 @@ h1 {
   white-space: nowrap;
 }
 
-/* The staff takes what the rest leaves. */
+/* The staff, or the scale of the tuner, takes what the rest leaves. */
 main {
   flex: 1;
   display: flex;
@@ -153,7 +149,8 @@ h2:focus {
   color: var(--text-secondary);
 }
 
-#staff {
+#staff,
+#tuning {
   flex: 1 1 15rem;
   min-height: 13rem;
   max-height: 26rem;
@@ -166,6 +163,7 @@ h2:focus {
 }
 
 #staff svg,
+#tuning svg,
 #neck svg {
   display: block;
   width: 100%;
@@ -219,20 +217,46 @@ h2:focus {
 }
 
 .label {
-  fill: var(--text);
+  fill: var(--title);
+  font-size: 0.9375rem;
   font-weight: bold;
   text-anchor: middle;
 }
 
-.label.from {
-  fill: var(--title);
+/* What the scale of the tuner is made of. */
+.in-tune-zone {
+  fill: var(--glow);
+  opacity: 0.25;
+}
+
+.scale-end {
+  fill: var(--text-secondary);
   font-size: 0.9375rem;
 }
 
-.label.detail {
-  fill: var(--text-secondary);
-  font-weight: normal;
-  font-size: 0.9375rem;
+.tuning-marker {
+  fill: var(--title);
+  transition:
+    transform 120ms linear,
+    opacity 250ms;
+}
+
+.tuning-marker.silent {
+  opacity: 0;
+}
+
+/* Everything about a string that is in tune turns green. */
+main[data-in-tune] .tuning-marker {
+  fill: var(--glow);
+}
+
+main[data-in-tune] h2 {
+  color: var(--glow);
+}
+
+main[data-in-tune] .region {
+  fill: var(--glow);
+  opacity: 0.45;
 }
 
 /* What the neck is made of. */
@@ -262,12 +286,6 @@ h2:focus {
 
 .marker.scale {
   fill: var(--title);
-}
-
-/* One that shows how quickly it was found, unlike the dots of the neck. */
-.marker.timed {
-  stroke: var(--text);
-  stroke-width: 1.5;
 }
 
 .name,
@@ -485,26 +503,6 @@ input[type="checkbox"] {
   accent-color: var(--primary);
 }
 
-.legend {
-  margin: 0.5rem 0 0;
-  text-align: right;
-  color: var(--text-muted);
-}
-
-#heat {
-  display: inline-flex;
-  gap: 0.3rem;
-  margin: 0 0.4rem;
-  vertical-align: -0.1em;
-}
-
-#heat span {
-  width: 0.95rem;
-  height: 0.95rem;
-  border-radius: 50%;
-  border: 1px solid var(--fret);
-}
-
 .actions {
   display: flex;
   align-items: center;
@@ -524,9 +522,9 @@ input[type="checkbox"] {
   color: var(--text-error);
 }
 
-main[data-screen="setup"] :is(.on-practice, .on-summary):not(.on-setup),
-main[data-screen="practice"] :is(.on-setup, .on-summary):not(.on-practice),
-main[data-screen="summary"] :is(.on-setup, .on-practice):not(.on-summary) {
+main[data-screen="setup"] :is(.on-practice, .on-tuner):not(.on-setup),
+main[data-screen="practice"] :is(.on-setup, .on-tuner):not(.on-practice),
+main[data-screen="tuner"] :is(.on-setup, .on-practice):not(.on-tuner) {
   display: none;
 }
 
@@ -550,7 +548,8 @@ main[data-screen="summary"] :is(.on-setup, .on-practice):not(.on-summary) {
     max-width: none;
   }
 
-  #staff {
+  #staff,
+  #tuning {
     min-height: 11rem;
   }
 
@@ -606,10 +605,5 @@ main[data-screen="summary"] :is(.on-setup, .on-practice):not(.on-summary) {
 
   .actions button {
     flex: 1;
-  }
-
-  .legend {
-    text-align: left;
-    font-size: 0.9375rem;
   }
 }

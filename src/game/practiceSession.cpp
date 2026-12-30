@@ -457,7 +457,6 @@ void PracticeSession::recordAnswer(TimePoint now)
       .seconds = seconds,
       .places = target.places,
       .mistake = m_mistake,
-      .notes = target.notes,
    });
 }
 

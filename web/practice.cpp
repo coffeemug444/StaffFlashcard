@@ -1,9 +1,10 @@
 #include "audio/inputGain.hpp"
+#include "audio/pitch.hpp"
+#include "audio/windowStream.hpp"
 #include "game/practiceHistory.hpp"
 #include "game/practiceSelection.hpp"
 #include "game/practiceSession.hpp"
 #include "game/sessionListener.hpp"
-#include "game/sessionSummary.hpp"
 #include "game/settings.hpp"
 #include "music/chords.hpp"
 #include "music/fretboard.hpp"
@@ -39,8 +40,6 @@ namespace
 {
 
 using emscripten::val;
-
-constexpr int MIN_ANSWERS_FOR_SUMMARY = 5;
 
 PracticeSession::TimePoint timePoint(double milliseconds)
 {
@@ -412,7 +411,6 @@ public:
       {
          return false;
       }
-      m_exercise_name = describeExercise(m_selection);
       m_listener.reset();
       m_session.start(
          *std::move(exercise),
@@ -426,21 +424,52 @@ public:
    {
       m_gain.reset();
       m_listener.reset();
+      m_tuner_stream.reset();
+      m_tuning.reset();
    }
 
    // Takes mono samples between -1 and 1 at SAMPLE_RATE. Returns whether that
    // answered the target.
    bool hear(const val& samples, double now)
    {
-      const std::vector<std::int16_t> heard =
-         m_gain.amplify(emscripten::convertJSArrayToNumberVector<float>(samples));
-      double sum = 0.0;
-      for (const double sample : heard)
+      return m_listener.hear(amplify(samples), timePoint(now));
+   }
+
+   // Takes the same samples to tune a string. Returns the open string that is
+   // closest to what was heard last, or null if that was too long ago:
+   //    string  from the low E string, from 0
+   //    cents   how far it is out of tune; positive if it is sharp
+   //    inTune  whether that is close enough
+   val tune(const val& samples, double now)
+   {
+      const PracticeSession::TimePoint time = timePoint(now);
+      m_tuner_stream.add(amplify(samples), [&](WindowStream::Window window) {
+         const std::optional<float> frequency = measurePitch(window).frequency;
+         if (not frequency.has_value())
+         {
+            return;
+         }
+         StringTuning tuning = closestString(*frequency);
+         if (m_tuning.has_value() and m_tuning->string == tuning.string)
+         {
+            tuning.cents = std::lerp(m_tuning->cents, tuning.cents, TUNING_STEP);
+         }
+         m_tuning = tuning;
+         m_tuning_time = time;
+      });
+      if (m_tuning.has_value() and time - m_tuning_time > KEEP_TUNING)
       {
-         sum += sample * sample;
+         m_tuning.reset();
       }
-      m_level = std::sqrt(sum / std::max(1.0, static_cast<double>(heard.size())));
-      return m_listener.hear(heard, timePoint(now));
+      if (not m_tuning.has_value())
+      {
+         return val::null();
+      }
+      val out = val::object();
+      out.set("string", m_tuning->string);
+      out.set("cents", m_tuning->cents);
+      out.set("inTune", std::abs(m_tuning->cents) <= IN_TUNE_CENTS);
+      return out;
    }
 
    // How loud the last samples were once amplified, in decibels below full scale.
@@ -484,49 +513,25 @@ public:
       return out;
    }
 
-   // Ends the session. Returns its summary, or null if it was too short for
-   // one. The date is YYYY-MM-DD. The slowest notes come first, each with its
-   // name, how it is written, and how it went.
-   val finish(const std::string& date)
-   {
-      const std::vector<Answer>& answers = m_session.answers();
-      if (std::ssize(answers) < MIN_ANSWERS_FOR_SUMMARY)
-      {
-         return val::null();
-      }
-      const SessionSummary summary = summarise(answers);
-      m_history.recordSession({
-         .date = date,
-         .answers = summary.answers,
-         .average_seconds = summary.average_seconds,
-         .mistakes = summary.mistakes,
-         .exercise = m_exercise_name,
-      });
-
-      val out = val::object();
-      out.set("answers", summary.answers);
-      out.set("seconds", summary.average_seconds);
-      out.set("mistakes", summary.mistakes);
-      out.set("unit", unitOf(m_session.exercise()));
-      out.set("slowest", arrayOf(summary.items, [](const SessionSummary::Item& item) {
-         val entry = val::object();
-         entry.set("label", itemLabel(item.name));
-         entry.set("notes", notesToVal(item.notes));
-         entry.set("places", placesToVal(item.places));
-         entry.set("seconds", item.seconds);
-         entry.set("mistakes", item.mistakes);
-         return entry;
-      }));
-      out.set("places", arrayOf(summary.places, [](const SessionSummary::Place& place) {
-         val entry = toVal(place.place);
-         entry.set("seconds", place.seconds);
-         return entry;
-      }));
-      return out;
-   }
-
 private:
    inline static const std::vector<FretPlace> NO_PLACES{};
+   // How far the shown tuning goes towards each measurement, so that it is
+   // steady enough to read, and how long it stays when the string is silent.
+   static constexpr float TUNING_STEP = 0.35f;
+   static constexpr std::chrono::milliseconds KEEP_TUNING{1500};
+
+   std::vector<std::int16_t> amplify(const val& samples)
+   {
+      std::vector<std::int16_t> heard =
+         m_gain.amplify(emscripten::convertJSArrayToNumberVector<float>(samples));
+      double sum = 0.0;
+      for (const double sample : heard)
+      {
+         sum += sample * sample;
+      }
+      m_level = std::sqrt(sum / std::max(1.0, static_cast<double>(heard.size())));
+      return heard;
+   }
 
    static val placesToVal(const std::vector<FretPlace>& places)
    {
@@ -595,15 +600,19 @@ private:
    SessionListener m_listener;
    InputGain m_gain;
    double m_level{0.0};
-   std::string m_exercise_name;
+   WindowStream m_tuner_stream;
+   std::optional<StringTuning> m_tuning;
+   PracticeSession::TimePoint m_tuning_time;
 };
 
-// The names of everything that can be chosen, and what there is of a neck.
+// The names of everything that can be chosen, what there is of a neck, and how
+// many cents off is still in tune.
 val catalogue()
 {
    const auto text = [](std::string_view name) { return val(std::string{name}); };
    val out = val::object();
    out.set("frets", HIGHEST_FRET);
+   out.set("inTuneCents", IN_TUNE_CENTS);
    out.set("roots", arrayOf(ROOT_NOTES, [&](Note note) { return text(noteName(note)); }));
    out.set("scales", arrayOf(SCALES, [&](const ScaleSpec& scale) { return text(scale.label); }));
    out.set("strings", arrayOf(STRING_NAMES, text));
@@ -642,5 +651,5 @@ EMSCRIPTEN_BINDINGS(practice)
       .function("level", &Practice::level)
       .function("cheat", &Practice::cheat)
       .function("state", &Practice::state)
-      .function("finish", &Practice::finish);
+      .function("tune", &Practice::tune);
 }

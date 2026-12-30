@@ -1,6 +1,5 @@
 #include "audio/detectionChannel.hpp"
 #include "game/practiceSession.hpp"
-#include "game/sessionSummary.hpp"
 #include "music/chords.hpp"
 #include "music/fretboard.hpp"
 #include "music/intervals.hpp"
@@ -85,19 +84,6 @@ TEST_CASE("a target says which part of the neck it was chosen from")
       START);
    CHECK(session.queue().front().position == 5);
    CHECK_FALSE(session.queue().front().string.has_value());
-}
-
-TEST_CASE("an answer keeps the notes as they were shown")
-{
-   PracticeHistory history;
-   PracticeSession session{1, history};
-   session.start(positionPractice(1), START);
-   const std::vector<NoteOctave> target = session.target();
-   while (not session.handleDetection(target, AFTER_TIMEOUT)) {}
-   const SessionSummary summary = summarise(session.answers());
-   REQUIRE(summary.items.size() == 1);
-   REQUIRE(summary.items.front().notes.size() == 1);
-   CHECK(summary.items.front().notes.front().note == target.front());
 }
 
 TEST_CASE("restarting forgets the previous streak")

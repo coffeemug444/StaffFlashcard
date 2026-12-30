@@ -24,5 +24,8 @@ struct StringTuning
    float cents; // positive if it is sharp
 };
 
+// A string that is no further off than this is in tune.
+inline constexpr float IN_TUNE_CENTS = 5.f;
+
 // The open string whose pitch is closest to the frequency.
 StringTuning closestString(float frequency);

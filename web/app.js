@@ -1,7 +1,8 @@
 import createFlashcard from "./flashcard.js";
 import { listInputs, openMicrophone } from "./microphone.js";
-import { Neck, heatColor } from "./neck.js";
+import { Neck } from "./neck.js";
 import { Staff } from "./staff.js";
+import { TuningScale } from "./tuner.js";
 
 const STORAGE_KEY = "staff_flashcard";
 const INPUT_KEY = "staff_flashcard_input"; // the name of the input used last
@@ -39,6 +40,7 @@ const INSTRUCTIONS = {
 // Which of the choices are lists of toggles, of which any number can be on.
 const LISTS = ["positions", "chordPositions", "strings", "intervals", "qualities"];
 const CHECKBOXES = ["sharps", "flats", "topThree", "hint"];
+const TUNER_TEXT = "Play one open string at a time, in standard tuning.";
 
 const element = (id) => document.getElementById(id);
 const main = document.querySelector("main");
@@ -54,11 +56,18 @@ const catalogue = flashcard.catalogue();
 await document.fonts.load('1em "Music"', "\u{1D11E}"); // or the first notes are boxes
 const neck = new Neck(element("neck"), catalogue);
 const staff = new Staff(element("staff"));
+const tuningScale = new TuningScale(element("tuning"), catalogue.inTuneCents);
+const stringNames = catalogue.strings.map((name, i) =>
+  i === 0 ? "Low E string" : i === catalogue.strings.length - 1 ? "High e string" : `${name} string`,
+);
 
 let microphone = null;
+let isOpening = false; // the microphone, which can take as long as the player's answer
 let lastSound = 0; // when something was heard that is loud enough
 let revealed = ""; // the places the neck shows, as text
 let shownNumber = 0; // of the target that the words and the neck are about
+let tuning = null; // what Practice.tune() returned last
+let tunedString = null; // that the neck shows
 
 function save() {
   try {
@@ -69,19 +78,24 @@ function save() {
 }
 
 function showMessage(text, isError = false) {
-  if (element("message").textContent !== text) {
-    element("message").textContent = text;
-  }
+  setText("message", text);
   element("message").classList.toggle("error", isError);
 }
 
-function showScreen(name, { title, text, back = "", go = "" }) {
+function setText(id, text) {
+  if (element(id).textContent !== text) {
+    element(id).textContent = text;
+  }
+}
+
+function showScreen(name, { title = "", text = "", back = "" } = {}) {
   main.dataset.screen = name;
+  main.removeAttribute("data-in-tune");
   element("title").textContent = title;
   element("text").textContent = text;
   element("back").textContent = back;
-  element("go").textContent = go;
-  element("go").disabled = false;
+  element("hearing").hidden = name === "setup";
+  element("tuner").hidden = name !== "setup";
   showMessage("");
 }
 
@@ -90,7 +104,7 @@ const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 // Setup
 
 function showSetup() {
-  showScreen("setup", { title: "", text: "", go: "Start practice" });
+  showScreen("setup");
   showChoices();
 }
 
@@ -155,14 +169,14 @@ function stepDrill(steps) {
   });
 }
 
-// Practice
+// Listening
 
 async function openInput(deviceId) {
   microphone = await openMicrophone({
     deviceId,
     sampleRate: flashcard.SAMPLE_RATE,
     onSamples: hear,
-    onLost: () => finish("The input was disconnected."),
+    onLost: () => stop("The input was disconnected."),
   });
   practice.changeInput();
   localStorage.setItem(INPUT_KEY, microphone.name);
@@ -179,43 +193,86 @@ async function closeInput() {
   await closing?.close();
 }
 
-async function start() {
+// Opens the input that was used last. Returns whether that worked.
+async function listen() {
+  if (isOpening) {
+    return false;
+  }
+  isOpening = true;
   element("go").disabled = true;
   showMessage("Waiting for the microphone…");
   try {
     const name = localStorage.getItem(INPUT_KEY);
     const inputs = await listInputs().catch(() => []);
     await openInput(inputs.find((input) => name && input.label === name)?.deviceId);
+    lastSound = performance.now();
+    return true;
   } catch (error) {
-    element("go").disabled = false;
+    showChoices();
     showMessage(error.message, true);
-    return;
+    return false;
+  } finally {
+    isOpening = false;
   }
-  practice.start(performance.now());
-  showScreen("practice", { title: "", text: "", back: "Finish" });
-  element("hearing").hidden = false;
-  lastSound = performance.now();
-  revealed = "";
-  shownNumber = 0;
-  neck.showPlaces([]);
-  staff.endSession();
-  drawSession();
-  element("title").focus();
 }
 
 function hear(samples) {
-  if (main.dataset.screen !== "practice") {
-    return;
-  }
   const now = performance.now();
-  if (practice.hear(samples, now)) {
-    save();
+  if (main.dataset.screen === "practice") {
+    if (practice.hear(samples, now)) {
+      save();
+    }
+  } else if (main.dataset.screen === "tuner") {
+    tuning = practice.tune(samples, now);
+  } else {
+    return;
   }
   const level = practice.level();
   element("level").value = level;
   if (level > SILENCE) {
     lastSound = now;
   }
+}
+
+function inputMessage(now) {
+  if (now - lastSound > 1000 * SILENCE_SECONDS) {
+    return "Nothing to hear. Is this the right input?";
+  }
+  if (microphone && Object.values(microphone.processing).includes(true)) {
+    return "This browser changes the sound of the input, so some notes may be missed.";
+  }
+  return "";
+}
+
+// Ends practising or tuning.
+async function stop(problem = "") {
+  staff.endSession();
+  showSetup();
+  if (problem) {
+    showMessage(problem, true);
+  }
+  element("go").focus({ preventScroll: true });
+  await closeInput();
+}
+
+// Practice
+
+async function start() {
+  if (!(await listen())) {
+    return;
+  }
+  // The choices may have changed while the microphone was opened.
+  if (!practice.start(performance.now())) {
+    await stop();
+    return;
+  }
+  showScreen("practice", { back: "Finish" });
+  revealed = "";
+  shownNumber = 0;
+  neck.showPlaces([]);
+  staff.endSession();
+  drawSession();
+  element("title").focus();
 }
 
 function drawSession() {
@@ -233,75 +290,54 @@ function drawSession() {
     neck.highlight(part);
   }
   const place = detail ? `${detail}. ` : "";
-  const text = `${place}${INSTRUCTIONS[state.unit]} ${state.answers} answered.`;
-  if (element("text").textContent !== text) {
-    element("text").textContent = text;
-  }
+  setText("text", `${place}${INSTRUCTIONS[state.unit]} ${state.answers} answered.`);
   const places = JSON.stringify(state.places);
   if (places !== revealed) {
     revealed = places;
     neck.showPlaces(state.places);
   }
-  showMessage(sessionMessage(now));
+  showMessage(inputMessage(now));
   requestAnimationFrame(drawSession);
 }
 
-function sessionMessage(now) {
-  if (now - lastSound > 1000 * SILENCE_SECONDS) {
-    return "Nothing to hear. Is this the right input?";
-  }
-  if (microphone && Object.values(microphone.processing).includes(true)) {
-    return "This browser changes the sound of the input, so some notes may be missed.";
-  }
-  return "";
-}
+// Tuner
 
-async function finish(problem = "") {
-  const today = new Date();
-  const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
-    .map((number) => String(number).padStart(2, "0"))
-    .join("-");
-  const summary = practice.finish(date);
-  save();
-  staff.endSession();
-  element("hearing").hidden = true;
-  if (summary) {
-    showSummary(summary);
-  } else {
-    showSetup(); // too short for a summary
+async function openTuner() {
+  if (!(await listen())) {
+    return;
   }
-  if (problem) {
-    showMessage(problem, true);
-  }
-  element("title").focus();
-  await closeInput();
-}
-
-// Summary
-
-function showSummary({ answers, seconds, mistakes, unit, slowest, places }) {
-  const missed = mistakes > 0 ? `, ${mistakes} missed` : "";
-  // The neck shows how quickly notes were found, or how to play the slowest chord.
-  const isNotes = unit === "note";
-  const slowestShown = isNotes ? "" : ` The neck shows ${slowest[0].label}.`;
-  showScreen("summary", {
-    title: "How it went",
-    text: `${plural(answers, unit)} answered in ${seconds.toFixed(1)} seconds on average${missed}. These took you longest.${slowestShown}`,
-    back: "Change setup",
-    go: "Play again",
-  });
-  staff.showLabelled(
-    slowest.slice(0, 6).map((item) => ({
-      notes: item.notes,
-      lines: [
-        item.label,
-        `${item.seconds.toFixed(1)} s${item.mistakes > 0 ? `, ${item.mistakes} missed` : ""}`,
-      ],
-    })),
-  );
+  showScreen("tuner", { back: "Done" });
+  neck.showPlaces([]);
   neck.highlight(null);
-  neck.showPlaces(isNotes ? places : slowest[0].places);
-  element("legend").hidden = !isNotes;
+  tuning = null;
+  tunedString = null;
+  drawTuner();
+  element("title").focus();
+}
+
+function drawTuner() {
+  if (main.dataset.screen !== "tuner") {
+    return;
+  }
+  tuningScale.show(tuning);
+  main.toggleAttribute("data-in-tune", tuning?.inTune ?? false);
+  setText("title", tuning ? stringNames[tuning.string] : "Tuner");
+  setText("text", tuning ? tuningAdvice(tuning) : TUNER_TEXT);
+  const string = tuning?.string ?? null;
+  if (string !== tunedString) {
+    tunedString = string;
+    neck.highlight(tuning && { frets: null, strings: [string] });
+  }
+  showMessage(inputMessage(performance.now()));
+  requestAnimationFrame(drawTuner);
+}
+
+function tuningAdvice({ cents, inTune }) {
+  if (inTune) {
+    return "In tune.";
+  }
+  const [error, advice] = cents > 0 ? ["sharp", "loosen"] : ["flat", "tighten"];
+  return `${Math.abs(cents).toFixed(0)} cents ${error}: ${advice} the string.`;
 }
 
 // Controls
@@ -319,10 +355,8 @@ function toggleTheme() {
 }
 
 function goBack() {
-  if (main.dataset.screen === "practice") {
-    finish();
-  } else if (main.dataset.screen === "summary") {
-    showSetup();
+  if (main.dataset.screen !== "setup") {
+    stop();
   }
 }
 
@@ -359,7 +393,7 @@ const lists = {
   chordPositions: positions,
   strings: catalogue.strings.map((label, i) => ({
     label,
-    name: i === 0 ? "Low E string" : i === 5 ? "High e string" : `${label} string`,
+    name: stringNames[i],
   })),
   intervals: catalogue.intervals,
   qualities: labelled(catalogue.qualities),
@@ -371,13 +405,9 @@ for (const name of CHECKBOXES) {
   element(name).onchange = ({ target }) => choose((choices) => (choices[name] = target.checked));
 }
 element("advanced").onclick = () => choose((choices) => (choices.advanced = !choices.advanced));
-for (let i = 0; i < 5; ++i) {
-  const dot = document.createElement("span");
-  dot.style.background = heatColor(1 + i);
-  element("heat").append(dot);
-}
 element("go").onclick = start;
 element("back").onclick = goBack;
+element("tuner").onclick = openTuner;
 element("theme").onclick = toggleTheme;
 element("input").onchange = async ({ target }) => {
   const deviceId = target.value;
@@ -385,7 +415,10 @@ element("input").onchange = async ({ target }) => {
   try {
     await openInput(deviceId);
   } catch (error) {
-    finish(error.message);
+    await stop(error.message);
+  }
+  if (main.dataset.screen === "setup") {
+    await closeInput(); // the player went back in the meantime
   }
 };
 
@@ -398,15 +431,19 @@ document.addEventListener("keydown", (event) => {
     if (isOn("button")) {
       return; // which it clicks
     }
-    if (main.dataset.screen !== "practice") {
+    if (main.dataset.screen === "setup") {
       element("go").click();
-    } else if (practice.cheat(performance.now())) {
+    } else if (main.dataset.screen === "practice" && practice.cheat(performance.now())) {
       save();
     }
   } else if (event.key === "Backspace") {
     goBack();
   } else if (event.key === "l") {
     toggleTheme();
+  } else if (event.key === "t" && main.dataset.screen === "tuner") {
+    goBack();
+  } else if (event.key === "t" && main.dataset.screen === "setup") {
+    openTuner();
   } else if (main.dataset.screen === "setup") {
     const drill = Object.keys(DRILLS)[Number(event.key) - 1];
     if (drill) {

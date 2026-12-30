@@ -33,6 +33,7 @@ foreach(file IN ITEMS
         staff.js
         style.css
         svg.js
+        tuner.js
         wav.js)
     copy_to_page(${CMAKE_CURRENT_SOURCE_DIR}/${file} ${file})
 endforeach()

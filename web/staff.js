@@ -19,14 +19,13 @@ const ASIDE = 3.1; // how far a head is moved beside another one
 const COLUMN_STEP = 1.95; // from one column of accidentals to the next
 const SIGNATURE_STEP = 1.45; // from one sign of the key signature to the next
 const QUEUE_STEP = 7; // from one note of the queue to the next
-const LABEL_HEIGHT = 44; // in pixels, for two lines of text
 
 const UPCOMING_OPACITY = 0.4;
 const ARRIVAL = { duration: 400, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" };
 const DEPARTURE = { duration: 450, easing: "ease-in" };
 
-// The staff at the top of every screen. It shows which notes a drill covers, the
-// notes to play, or how some of them went.
+// The staff at the top of the setup and the practice. It shows which notes a drill
+// covers, or the notes to play.
 export class Staff {
   #redraw;
   #content = () => {}; // draws what is on the staff
@@ -34,7 +33,6 @@ export class Staff {
   #unit = 0; // the pixels from one staff position to the next
   #width = 0;
   #bottom = 0; // the y of staff position 0
-  #labelled = false;
   #key = null; // the key signature
   // While notes are played:
   #number = 0;
@@ -42,11 +40,10 @@ export class Staff {
 
   constructor(container) {
     this.#redraw = drawing(container, (root, width, height) => {
-      const space = this.#labelled ? height - LABEL_HEIGHT : height;
       this.#root = root;
       this.#width = width;
-      this.#unit = space / (HIGHEST - LOWEST);
-      this.#bottom = space + LOWEST * this.#unit;
+      this.#unit = height / (HIGHEST - LOWEST);
+      this.#bottom = height + LOWEST * this.#unit;
       this.#drawStaff();
       this.#content();
     });
@@ -68,26 +65,6 @@ export class Staff {
         );
       });
     });
-  }
-
-  // Notes with two lines of text below: { notes, lines }. Leaves out those at the
-  // end that do not fit. Keeps the key signature that was shown last.
-  showLabelled(items) {
-    this.#show(() => {
-      const left = this.#clearX();
-      const room = this.#width - left;
-      const shown = items.slice(0, Math.max(1, Math.floor(room / 104)));
-      shown.forEach(({ notes, lines }, i) => {
-        const x = left + (i + 0.5) * Math.min(room / shown.length, 160);
-        this.#root.append(this.#notes(notes, x));
-        lines.forEach((line, row) => {
-          const y = this.#root.viewBox.baseVal.height - 26 + 20 * row;
-          this.#root.append(
-            svg("text", { class: row === 0 ? "label" : "label detail", x, y }, line),
-          );
-        });
-      });
-    }, true);
   }
 
   // The state of a running session. Call it for every frame.
@@ -120,9 +97,8 @@ export class Staff {
     this.#current = null;
   }
 
-  #show(content, labelled = false) {
+  #show(content) {
     this.#content = content;
-    this.#labelled = labelled;
     this.#redraw();
   }
 
@@ -246,7 +222,7 @@ export class Staff {
       if (upcomingX + NOTE_WIDTH * this.#unit < this.#width) {
         line.append(svg("g", { opacity: UPCOMING_OPACITY }, this.#notes(notes, upcomingX)));
         if (severalLabels) {
-          line.append(svg("text", { class: "label from", x: upcomingX, y: 14 }, label));
+          line.append(svg("text", { class: "label", x: upcomingX, y: 14 }, label));
         }
       }
     });

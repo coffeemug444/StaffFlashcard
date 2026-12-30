@@ -1,7 +1,6 @@
 #pragma once
 
 #include "music/fretboard.hpp"
-#include "music/scales.hpp"
 
 #include <span>
 #include <string>
@@ -14,7 +13,6 @@ struct Answer
    float seconds;
    std::vector<FretPlace> places; // where it could be played
    bool mistake{false}; // a wrong note was played first
-   std::vector<SpelledNote> notes{}; // as they were shown
 };
 
 struct SessionSummary
@@ -24,10 +22,8 @@ struct SessionSummary
       std::string name;
       float seconds; // average
       int mistakes{0};
-      // Where it could be played when it took longest, and as what it was
-      // shown then.
+      // Where it could be played when it took longest.
       std::vector<FretPlace> places{};
-      std::vector<SpelledNote> notes{};
    };
    struct Place
    {

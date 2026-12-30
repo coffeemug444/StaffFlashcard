@@ -38,7 +38,6 @@ constexpr float FADE_SECONDS = 0.25f;
 constexpr float KEEP_SECONDS = 1.5f;
 
 constexpr float MAX_CENTS = 50.f;
-constexpr float IN_TUNE_CENTS = 5.f;
 
 void fillRect(sf::RenderTarget& target, sf::Vector2f center, sf::Vector2f size, sf::Color color)
 {
