@@ -227,6 +227,7 @@ std::vector<ChordSet> generateChordSets(
                       + stringSetLabel(string_set),
             .strings = string_set,
             .chords = std::move(chords),
+            .position = position,
          });
       }
    }

@@ -1,10 +1,10 @@
 #include "staffNotation.hpp"
 
 #include "music/glyphs.hpp"
+#include "music/noteLayout.hpp"
 #include "ui/text.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <iterator>
 #include <utility>
 
@@ -22,8 +22,6 @@ constexpr float GLYPH_SIZE = 200.f;
 constexpr float ACCIDENTAL_SIZE = 160.f;
 constexpr float CLEF_Y = 120.f;
 constexpr sf::Vector2f ACCIDENTAL_OFFSET{30.f, 64.f}; // from the note's origin
-// Accidentals are about five staff positions tall. Closer ones go side by side.
-constexpr int ACCIDENTAL_CLEARANCE = 6;
 constexpr float ACCIDENTAL_COLUMN_STEP = 32.f;
 // Almost the width of a note head, so that neighbours just touch.
 constexpr float ADJACENT_NOTE_OFFSET = 52.f;
@@ -60,39 +58,6 @@ std::vector<NoteOctave> pitchesOf(std::span<const SpelledNote> notes)
    return pitches;
 }
 
-// Gives each accidental a column, counted leftwards from the one next to the
-// notes, so that accidentals of notes that are close together do not overlap.
-// As in printed music, the highest note gets the nearest column.
-std::vector<int> accidentalColumns(std::span<const SpelledNote> notes)
-{
-   const auto position = [&](std::size_t i) { return mapNoteToStaffIndex(notes[i].note); };
-   std::vector<std::size_t> order;
-   for (std::size_t i = 0; i < notes.size(); ++i)
-   {
-      if (notes[i].accidental.has_value())
-      {
-         order.push_back(i);
-      }
-   }
-   std::ranges::sort(order, std::ranges::greater{}, position);
-
-   std::vector<int> columns(notes.size(), 0);
-   std::vector<std::size_t> placed;
-   for (const std::size_t note : order)
-   {
-      const auto collides = [&](std::size_t other) {
-         return columns.at(other) == columns.at(note)
-            and std::abs(position(other) - position(note)) < ACCIDENTAL_CLEARANCE;
-      };
-      while (std::ranges::any_of(placed, collides))
-      {
-         ++columns.at(note);
-      }
-      placed.push_back(note);
-   }
-   return columns;
-}
-
 } // namespace
 
 float staffY(int staff_position)
@@ -113,23 +78,10 @@ sf::Vector2f centerOf(std::span<const SpelledNote> notes)
 
 std::vector<float> noteOffsets(std::span<const NoteOctave> notes)
 {
-   std::vector<std::size_t> order(notes.size());
-   for (std::size_t i = 0; i < order.size(); ++i)
+   std::vector<float> offsets;
+   for (const bool aside : headsMovedAside(notes))
    {
-      order.at(i) = i;
-   }
-   const auto position = [&](std::size_t i) { return mapNoteToStaffIndex(notes[i]); };
-   std::ranges::sort(order, {}, position);
-
-   std::vector<float> offsets(notes.size(), 0.f);
-   for (std::size_t i = 1; i < order.size(); ++i)
-   {
-      const std::size_t previous = order.at(i - 1);
-      const std::size_t current = order.at(i);
-      if (position(current) - position(previous) <= 1 and offsets.at(previous) == 0.f)
-      {
-         offsets.at(current) = ADJACENT_NOTE_OFFSET;
-      }
+      offsets.push_back(aside ? ADJACENT_NOTE_OFFSET : 0.f);
    }
    return offsets;
 }

@@ -65,6 +65,7 @@ SessionSummary summarise(std::span<const Answer> answers)
          .seconds = mean.value(),
          .mistakes = item_mistakes[name],
          .places = slowest.at(name)->places,
+         .notes = slowest.at(name)->notes,
       });
    }
    std::ranges::stable_sort(

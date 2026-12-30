@@ -23,26 +23,39 @@
     <!-- The staff and the neck stay where they are; data-screen says what else is shown. -->
     <main data-screen="setup">
       <div class="words">
-        <h2 id="title" tabindex="-1"></h2>
+        <div id="drills" class="on-setup drills" role="group" aria-label="What to practise"></div>
+        <h2 id="title" class="on-practice on-summary" tabindex="-1"></h2>
         <p id="text"></p>
       </div>
       <div id="staff"></div>
       <div id="neck"></div>
 
       <div class="below-neck">
-        <div id="positions" class="on-setup positions" role="group" aria-label="Positions"></div>
-        <div class="on-setup options">
-          <label><input type="checkbox" id="sharps" /> Sharps</label>
-          <label><input type="checkbox" id="flats" /> Flats</label>
-          <label><input type="checkbox" id="hint" /> Show me where to play after 5 seconds</label>
+        <!-- data-drills says which drills have the choice; app.js fills in the buttons. -->
+        <div class="on-setup choices">
+          <div id="positions" data-drills="positions" class="frets" role="group" aria-label="Positions"></div>
+          <div id="chordPositions" data-drills="chords" class="frets" role="group" aria-label="Positions"></div>
+          <div id="root" data-drills="scales" class="toggles even" role="group" aria-label="Root"></div>
+          <div id="scale" data-drills="scales" class="toggles" role="group" aria-label="Scale"></div>
+          <div id="strings" data-drills="strings" class="toggles" role="group" aria-label="Strings"></div>
+          <div id="qualities" data-drills="chords" class="toggles" role="group" aria-label="Chord types"></div>
+          <button id="advanced" data-drills="scales chords" class="quiet" type="button"></button>
+          <label data-drills="chords"><input type="checkbox" id="topThree" /> Top 3 strings only</label>
+          <label data-drills="positions strings"><input type="checkbox" id="sharps" /> Sharps</label>
+          <label data-drills="positions strings"><input type="checkbox" id="flats" /> Flats</label>
+          <div data-drills="strings" class="with-label">
+            <span id="intervals-label">Add a second note above it</span>
+            <div id="intervals" class="toggles" role="group" aria-labelledby="intervals-label"></div>
+          </div>
         </div>
-        <p class="on-summary legend">
+        <p id="legend" class="on-summary legend">
           1 s or less <span id="heat" aria-hidden="true"></span> 5 s or more
         </p>
       </div>
 
       <div class="actions">
         <button id="back" type="button" class="on-practice on-summary"></button>
+        <label class="on-setup"><input type="checkbox" id="hint" /> Show me where to play after 5 seconds</label>
         <p id="message" role="status"></p>
         <button id="go" type="button" class="primary on-setup on-summary"></button>
       </div>

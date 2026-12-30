@@ -1,6 +1,9 @@
 #include "audio/detectionChannel.hpp"
 #include "game/practiceSession.hpp"
+#include "game/sessionSummary.hpp"
+#include "music/chords.hpp"
 #include "music/fretboard.hpp"
+#include "music/intervals.hpp"
 
 #include <doctest/doctest.h>
 
@@ -59,6 +62,42 @@ TEST_CASE("a new note needs three consecutive correct guesses after the timeout"
    CHECK(session.handleDetection(target, AFTER_TIMEOUT));
    CHECK(session.target() != target);
    CHECK(session.feedback() == PracticeSession::Feedback::NONE);
+}
+
+TEST_CASE("a target says which part of the neck it was chosen from")
+{
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   session.start(positionPractice(3), START);
+   CHECK(session.queue().front().position == 3);
+   CHECK_FALSE(session.queue().front().string.has_value());
+
+   constexpr std::array a_string = {1};
+   session.start(
+      ChordPractice{.sets = generateIntervalSets(Note::C, INTERVALS.at(3), a_string)}, START);
+   CHECK(session.queue().front().string == 1);
+
+   constexpr std::array positions = {5};
+   constexpr std::array strings = {0, 1, 2, 3, 4, 5};
+   session.start(
+      ChordPractice{
+         .sets = generateChordSets(Note::C, ChordQuality::MAJOR, positions, strings)},
+      START);
+   CHECK(session.queue().front().position == 5);
+   CHECK_FALSE(session.queue().front().string.has_value());
+}
+
+TEST_CASE("an answer keeps the notes as they were shown")
+{
+   PracticeHistory history;
+   PracticeSession session{1, history};
+   session.start(positionPractice(1), START);
+   const std::vector<NoteOctave> target = session.target();
+   while (not session.handleDetection(target, AFTER_TIMEOUT)) {}
+   const SessionSummary summary = summarise(session.answers());
+   REQUIRE(summary.items.size() == 1);
+   REQUIRE(summary.items.front().notes.size() == 1);
+   CHECK(summary.items.front().notes.front().note == target.front());
 }
 
 TEST_CASE("restarting forgets the previous streak")

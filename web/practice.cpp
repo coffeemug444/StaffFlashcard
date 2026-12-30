@@ -4,12 +4,18 @@
 #include "game/sessionListener.hpp"
 #include "game/sessionSummary.hpp"
 #include "game/settings.hpp"
+#include "music/chords.hpp"
 #include "music/fretboard.hpp"
+#include "music/intervals.hpp"
+#include "music/noteLayout.hpp"
+#include "music/scales.hpp"
 #include "platform/savedFiles.hpp"
 
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <iterator>
@@ -60,46 +66,177 @@ val toVal(const FretPlace& place)
    return out;
 }
 
-// Where a note is on the staff, counted in lines and spaces from the open low E
-// string, and the accidental to draw: -1, 0 or 1 for flat, natural and sharp,
-// or null.
-val toVal(const SpelledNote& note)
+// Notes that are played together, each with
+//    name        "F#4"
+//    staff       where it is, counted in lines and spaces from the open low E
+//                string
+//    accidental  the one to draw: -1, 0 or 1 for flat, natural and sharp, or
+//                null
+//    column      of the accidental, counted leftwards from the note
+//    aside       whether the head is moved to the right of the others
+val notesToVal(std::span<const SpelledNote> notes)
 {
-   val out = val::object();
-   out.set("name", pitchName(note.note));
-   out.set("staff", mapNoteToStaffIndex(note.note));
-   out.set(
-      "accidental", note.accidental.has_value() ? val(static_cast<int>(*note.accidental)) : val::null());
-   return out;
-}
-
-// The note as it is written without a key signature.
-SpelledNote asWritten(NoteOctave note)
-{
-   const NoteModifier modifier = getModifier(note.note);
-   return {
-      .note = note,
-      .accidental =
-         modifier == NoteModifier::NATURAL ? std::nullopt : std::optional{modifier}};
-}
-
-val toVal(const PracticeSession::Target& target)
-{
-   val out = val::object();
-   out.set("title", target.title);
-   out.set("notes", arrayOf(target.notes, [](const SpelledNote& note) { return toVal(note); }));
-   return out;
-}
-
-std::string_view nameOf(PracticeSession::Feedback feedback)
-{
-   switch (feedback)
+   std::vector<NoteOctave> pitches;
+   std::ranges::transform(notes, std::back_inserter(pitches), &SpelledNote::note);
+   const std::vector<bool> aside = headsMovedAside(pitches);
+   const std::vector<int> columns = accidentalColumns(notes);
+   val out = val::array();
+   for (std::size_t i = 0; i < notes.size(); ++i)
    {
-   case PracticeSession::Feedback::NONE: return "none";
-   case PracticeSession::Feedback::CORRECT: return "correct";
-   case PracticeSession::Feedback::INCORRECT: return "incorrect";
+      const SpelledNote& note = notes[i];
+      val entry = val::object();
+      entry.set("name", pitchName(note.note));
+      entry.set("staff", mapNoteToStaffIndex(note.note));
+      entry.set(
+         "accidental",
+         note.accidental.has_value() ? val(static_cast<int>(*note.accidental)) : val::null());
+      entry.set("column", columns.at(i));
+      entry.set("aside", static_cast<bool>(aside.at(i)));
+      out.call<void>("push", entry);
    }
-   std::unreachable();
+   return out;
+}
+
+// { accidental, staff: [where each sign is] }, or null.
+val toVal(const KeySignature* key)
+{
+   if (key == nullptr)
+   {
+      return val::null();
+   }
+   val out = val::object();
+   out.set("accidental", static_cast<int>(key->accidental));
+   out.set("staff", arrayOf(key->positions, [](const NoteOctave& sign) {
+      return val(mapNoteToStaffIndex(sign));
+   }));
+   return out;
+}
+
+val numbers(const std::vector<int>& values)
+{
+   return arrayOf(values, [](int value) { return val(value); });
+}
+
+// A part of the neck: { frets, strings }, where null stands for all of them. The
+// whole neck is no part: null.
+val partOfNeck(const val& frets, const val& strings)
+{
+   if (frets.isNull() and strings.isNull())
+   {
+      return val::null();
+   }
+   val out = val::object();
+   out.set("frets", frets);
+   out.set("strings", strings);
+   return out;
+}
+
+// What a target is called, and which part of the neck it is asked from.
+val toVal(const PracticeSession::Target& target, const Exercise& exercise)
+{
+   std::string title = target.title;
+   std::string label = target.title; // where there is little room
+   std::string detail = target.detail;
+   if (std::holds_alternative<NotePractice>(exercise))
+   {
+      if (target.position.has_value())
+      {
+         title = "Position " + target.title;
+      }
+      else if (target.string.has_value())
+      {
+         const bool outer = *target.string == 0 or *target.string == STRING_COUNT - 1;
+         title = std::string{not outer ? "" : *target.string == 0 ? "Low " : "High "}
+            + target.title + " string";
+      }
+   }
+   std::vector<int> strings;
+   if (target.string.has_value())
+   {
+      strings = {*target.string};
+   }
+   else if (std::holds_alternative<ChordPractice>(exercise) and target.position.has_value())
+   {
+      // Guitarists count the strings from the highest, from 1.
+      std::string numbers;
+      for (const FretPlace& place : target.places)
+      {
+         strings.push_back(place.string);
+         numbers += (numbers.empty() ? "" : "-") + std::to_string(STRING_COUNT - place.string);
+      }
+      detail = "Position " + std::string{FRET_POSITION_NAMES.at(*target.position - 1)}
+         + ", strings " + numbers;
+   }
+   val out = val::object();
+   out.set("title", title);
+   out.set("label", label);
+   out.set("detail", detail);
+   out.set("notes", notesToVal(target.notes));
+   out.set(
+      "part",
+      partOfNeck(
+         target.position.has_value() ? numbers(fretsInPosition(*target.position)) : val::null(),
+         strings.empty() ? val::null() : numbers(strings)));
+   return out;
+}
+
+const KeySignature* keySignatureOf(const Exercise& exercise)
+{
+   const auto* notes = std::get_if<NotePractice>(&exercise);
+   return notes != nullptr and notes->key_signature.has_value() ? &*notes->key_signature
+                                                                : nullptr;
+}
+
+// What one target of the exercise is called.
+std::string unitOf(const Exercise& exercise)
+{
+   const auto* chords = std::get_if<ChordPractice>(&exercise);
+   return chords != nullptr ? chords->unit : "note";
+}
+
+// The drills, as the page calls them.
+constexpr std::array<std::pair<std::string_view, PracticeMode>, 4> DRILLS = {{
+   {"scales", PracticeMode::SCALES},
+   {"positions", PracticeMode::POSITIONS},
+   {"strings", PracticeMode::STRINGS},
+   {"chords", PracticeMode::CHORDS},
+}};
+
+val flags(std::span<const bool> values)
+{
+   return arrayOf(values, [](bool value) { return val(value); });
+}
+
+void readFlags(const val& from, std::span<bool> to)
+{
+   for (std::size_t i = 0; i < to.size(); ++i)
+   {
+      to[i] = from[i].as<bool>();
+   }
+}
+
+val choiceToVal(const std::optional<std::size_t>& choice)
+{
+   return choice.has_value() ? val(static_cast<int>(*choice)) : val::null();
+}
+
+std::optional<std::size_t> readChoice(const val& from)
+{
+   return from.isNull() ? std::nullopt : std::optional{from.as<std::size_t>()};
+}
+
+// The strings that are selected, if any are.
+std::vector<int> selectedIndices(std::span<const bool> values)
+{
+   std::vector<int> out;
+   for (std::size_t i = 0; i < values.size(); ++i)
+   {
+      if (values[i])
+      {
+         out.push_back(static_cast<int>(i));
+      }
+   }
+   return out;
 }
 
 class Practice
@@ -116,8 +253,11 @@ public:
       m_settings = readSettings(settings);
       std::istringstream selection{m_saved.section(saved::SELECTION)};
       m_selection = readSelection(selection);
-      // The only drill there is so far.
-      setMode(m_selection, PracticeMode::POSITIONS);
+      // Only the drills are here so far.
+      setMode(
+         m_selection,
+         m_selection.last_modes.at(static_cast<std::size_t>(PracticeSection::DRILL)));
+      removeUnofferedChoices();
       std::istringstream history{m_saved.section(saved::HISTORY)};
       m_history.read(history);
    }
@@ -145,48 +285,120 @@ public:
       m_settings.theme = name == "paper" ? ThemeName::PAPER : ThemeName::NIGHT;
    }
 
-   // { positions: [a boolean for each], sharps, flats, hint }
+   // Everything that can be chosen. Lists have a boolean for each entry of the
+   // same list in catalogue(), root and scale are an index or null, and
+   // `available` says which entries can be chosen along with the rest.
    val choices() const
    {
       val out = val::object();
-      out.set("positions", arrayOf(m_selection.positions, [](bool chosen) { return val(chosen); }));
+      const auto drill = std::ranges::find(
+         DRILLS, m_selection.mode, &std::pair<std::string_view, PracticeMode>::second);
+      out.set("drill", std::string{drill->first});
+      out.set("root", choiceToVal(m_selection.root));
+      out.set("scale", choiceToVal(m_selection.scale));
+      out.set("positions", flags(m_selection.positions));
+      out.set("strings", flags(m_selection.strings));
+      out.set("intervals", flags(m_selection.intervals));
+      out.set("qualities", flags(m_selection.chord_qualities));
+      out.set("chordPositions", flags(m_selection.chord_positions));
+      out.set("topThree", m_selection.top_three_strings);
       out.set("sharps", m_selection.sharps);
       out.set("flats", m_selection.flats);
       out.set("hint", m_settings.practice.fretboard_hint);
+      out.set("advanced", m_settings.advanced);
+
+      const auto available = [&](std::size_t count, auto is_available) {
+         val list = val::array();
+         for (std::size_t i = 0; i < count; ++i)
+         {
+            list.call<void>("push", static_cast<bool>(is_available(m_selection, i)));
+         }
+         return list;
+      };
+      val offered = val::object();
+      offered.set("strings", available(m_selection.strings.size(), isStringAvailable));
+      offered.set("intervals", available(m_selection.intervals.size(), isIntervalAvailable));
+      offered.set("qualities", available(m_selection.chord_qualities.size(), isQualityAvailable));
+      out.set("available", offered);
       return out;
    }
+
+   // Takes what choices() returned, with changes. What cannot be chosen along
+   // with the rest is deselected.
    void choose(const val& choices)
    {
-      for (std::size_t i = 0; i < m_selection.positions.size(); ++i)
-      {
-         m_selection.positions.at(i) = choices["positions"][i].as<bool>();
-      }
+      const auto drill = std::ranges::find(
+         DRILLS,
+         choices["drill"].as<std::string>(),
+         &std::pair<std::string_view, PracticeMode>::first);
+      setMode(m_selection, drill->second);
+      m_selection.root = readChoice(choices["root"]);
+      m_selection.scale = readChoice(choices["scale"]);
+      readFlags(choices["positions"], m_selection.positions);
+      readFlags(choices["strings"], m_selection.strings);
+      readFlags(choices["intervals"], m_selection.intervals);
+      readFlags(choices["qualities"], m_selection.chord_qualities);
+      readFlags(choices["chordPositions"], m_selection.chord_positions);
+      m_selection.top_three_strings = choices["topThree"].as<bool>();
       m_selection.sharps = choices["sharps"].as<bool>();
       m_selection.flats = choices["flats"].as<bool>();
       m_settings.practice.fretboard_hint = choices["hint"].as<bool>();
+      m_settings.advanced = choices["advanced"].as<bool>();
+      removeUnofferedChoices();
    }
 
-   // The notes that the choices cover: how many there are, and which lines and
-   // spaces of the staff they are on, from the lowest.
-   val range() const
+   // What the choices cover:
+   //    count   how many different notes, chords or intervals
+   //    unit    which of these it is
+   //    staff   the lines and spaces of the staff they are on, from the lowest
+   //    key     the key signature, see toVal()
+   //    part    the part of the neck, or null if none was chosen
+   //    places  of a scale: { string, fret, root }
+   val preview() const
    {
       const std::optional<Exercise> exercise = buildExercise(m_selection);
       std::set<std::string> names;
       std::set<int> staff;
+      val places = val::array();
       if (exercise.has_value())
       {
-         for (const NoteSet& set : std::get<NotePractice>(*exercise).sets)
+         if (const auto* practice = std::get_if<NotePractice>(&*exercise))
          {
-            for (const NoteOctave& note : set.notes)
+            for (const NoteSet& set : practice->sets)
             {
-               names.insert(pitchName(note));
-               staff.insert(mapNoteToStaffIndex(note));
+               for (const NoteOctave& note : set.notes)
+               {
+                  names.insert(pitchName(note));
+                  staff.insert(mapNoteToStaffIndex(note));
+                  if (m_selection.mode == PracticeMode::SCALES)
+                  {
+                     addPlaces(places, note);
+                  }
+               }
+            }
+         }
+         else
+         {
+            for (const ChordSet& set : std::get<ChordPractice>(*exercise).sets)
+            {
+               names.insert(set.name);
+               for (const Chord& chord : set.chords)
+               {
+                  for (const NoteOctave& note : chord)
+                  {
+                     staff.insert(mapNoteToStaffIndex(note));
+                  }
+               }
             }
          }
       }
       val out = val::object();
       out.set("count", static_cast<int>(names.size()));
+      out.set("unit", exercise.has_value() ? unitOf(*exercise) : "");
       out.set("staff", arrayOf(staff, [](int position) { return val(position); }));
+      out.set("key", exercise.has_value() ? toVal(keySignatureOf(*exercise)) : val::null());
+      out.set("part", chosenPart());
+      out.set("places", places);
       return out;
    }
 
@@ -220,31 +432,35 @@ public:
 
    // What to show:
    //    number     of the target since the start
+   //    unit       what a target is called: "note", "chord" or "interval"
    //    queue      the target and the next ones, see toVal()
-   //    queueGrew  whether the last of them is new
-   //    feedback   "none", "correct" or "incorrect", which fades with
-   //    intensity  from 1 to 0
+   //    readsAhead whether there can be next ones
+   //    key        the key signature
+   //    heard      for each note of the target, whether it glows
    //    ghosts     the wrong notes that were heard
+   //    intensity  of both, which fades from 1 to 0
    //    places     where to play the target; empty until that is revealed
    //    answers    how many there were
    val state(double now) const
    {
+      using Feedback = PracticeSession::Feedback;
       const PracticeSession::TimePoint time = timePoint(now);
-      const auto note = [](const SpelledNote& ghost) { return toVal(ghost); };
       val out = val::object();
       out.set("number", m_session.targetNumber());
-      out.set(
-         "queue",
-         arrayOf(m_session.queue(), [](const PracticeSession::Target& t) { return toVal(t); }));
-      out.set("queueGrew", m_session.queueGrew());
-      out.set("feedback", std::string{nameOf(m_session.feedback())});
+      out.set("unit", unitOf(m_session.exercise()));
+      out.set("queue", arrayOf(m_session.queue(), [&](const PracticeSession::Target& target) {
+         return toVal(target, m_session.exercise());
+      }));
+      out.set("readsAhead", m_session.readsAhead());
+      out.set("key", toVal(keySignatureOf(m_session.exercise())));
+      out.set("heard", arrayOf(m_session.notes(), [&](const SpelledNote& note) {
+         return val(
+            m_session.feedback() == Feedback::CORRECT
+            or std::ranges::contains(m_session.matchedNotes(), note.note));
+      }));
+      out.set("ghosts", notesToVal(m_session.ghostNotes()));
       out.set("intensity", m_session.feedbackIntensity(time));
-      out.set("ghosts", arrayOf(m_session.ghostNotes(), note));
-      out.set(
-         "places",
-         m_session.isRevealed(time)
-            ? arrayOf(m_session.places(), [](const FretPlace& place) { return toVal(place); })
-            : val::array());
+      out.set("places", placesToVal(m_session.isRevealed(time) ? m_session.places() : NO_PLACES));
       out.set("answers", static_cast<int>(m_session.answers().size()));
       return out;
    }
@@ -272,13 +488,12 @@ public:
       out.set("answers", summary.answers);
       out.set("seconds", summary.average_seconds);
       out.set("mistakes", summary.mistakes);
+      out.set("unit", unitOf(m_session.exercise()));
       out.set("slowest", arrayOf(summary.items, [](const SessionSummary::Item& item) {
          val entry = val::object();
-         // The item may name a string too: "B3 @G".
-         const std::optional<NoteOctave> note =
-            parsePitchName(std::string_view{item.name}.substr(0, item.name.find(' ')));
          entry.set("label", itemLabel(item.name));
-         entry.set("note", note.has_value() ? toVal(asWritten(*note)) : val::null());
+         entry.set("notes", notesToVal(item.notes));
+         entry.set("places", placesToVal(item.places));
          entry.set("seconds", item.seconds);
          entry.set("mistakes", item.mistakes);
          return entry;
@@ -292,6 +507,61 @@ public:
    }
 
 private:
+   inline static const std::vector<FretPlace> NO_PLACES{};
+
+   static val placesToVal(const std::vector<FretPlace>& places)
+   {
+      return arrayOf(places, [](const FretPlace& place) { return toVal(place); });
+   }
+
+   void removeUnofferedChoices()
+   {
+      removeUnavailableChoices(m_selection);
+      if (not m_settings.advanced)
+      {
+         removeAdvancedChoices(m_selection);
+      }
+   }
+
+   // Everywhere the note of the chosen scale can be played.
+   void addPlaces(const val& places, NoteOctave note) const
+   {
+      const Note root = ROOT_NOTES.at(m_selection.root.value());
+      for (const FretPlace& place : placesOfNote(note))
+      {
+         val entry = toVal(place);
+         entry.set("root", toneIndex(note.note) == toneIndex(root));
+         places.call<void>("push", entry);
+      }
+   }
+
+   val chosenPart() const
+   {
+      const auto fretsOf = [](std::span<const bool> positions) {
+         std::set<int> frets;
+         for (const int position : selectedIndices(positions))
+         {
+            for (const int fret : fretsInPosition(position + 1))
+            {
+               frets.insert(fret);
+            }
+         }
+         return arrayOf(frets, [](int fret) { return val(fret); });
+      };
+      switch (m_selection.mode)
+      {
+      case PracticeMode::POSITIONS:
+         return partOfNeck(fretsOf(m_selection.positions), val::null());
+      case PracticeMode::STRINGS:
+         return partOfNeck(val::null(), numbers(selectedIndices(m_selection.strings)));
+      case PracticeMode::CHORDS:
+         return partOfNeck(
+            fretsOf(m_selection.chord_positions),
+            m_selection.top_three_strings ? numbers({3, 4, 5}) : val::null());
+      default: return val::null();
+      }
+   }
+
    static SavedData read(const std::string& text)
    {
       std::istringstream in{text};
@@ -307,25 +577,28 @@ private:
    std::string m_exercise_name;
 };
 
-// The neck: { strings: [names], frets, positions: [{ name, frets }] }
-val fretboard()
+// The names of everything that can be chosen, and what there is of a neck.
+val catalogue()
 {
+   const auto text = [](std::string_view name) { return val(std::string{name}); };
    val out = val::object();
-   out.set("strings", arrayOf(STRING_NAMES, [](std::string_view name) {
-      return val(std::string{name});
-   }));
    out.set("frets", HIGHEST_FRET);
-   val positions = val::array();
-   for (std::size_t i = 0; i < FRET_POSITION_NAMES.size(); ++i)
-   {
-      val position = val::object();
-      position.set("name", std::string{FRET_POSITION_NAMES.at(i)});
-      position.set(
-         "frets",
-         arrayOf(fretsInPosition(static_cast<int>(i) + 1), [](int fret) { return val(fret); }));
-      positions.call<void>("push", position);
-   }
-   out.set("positions", positions);
+   out.set("roots", arrayOf(ROOT_NOTES, [&](Note note) { return text(noteName(note)); }));
+   out.set("scales", arrayOf(SCALES, [&](const ScaleSpec& scale) { return text(scale.label); }));
+   out.set("strings", arrayOf(STRING_NAMES, text));
+   out.set("intervals", arrayOf(INTERVALS, [&](const Interval& interval) {
+      val entry = val::object();
+      entry.set("label", text(interval.short_label));
+      entry.set("name", text(interval.name));
+      return entry;
+   }));
+   out.set("qualities", arrayOf(allChordQualities(), [&](ChordQuality quality) {
+      return text(chordQualityButtonLabel(quality));
+   }));
+   out.set("positions", arrayOf(FRET_POSITION_NAMES, text));
+   // How many of these are offered without advanced mode.
+   out.set("basicScales", static_cast<int>(BASIC_SCALE_COUNT));
+   out.set("basicQualities", static_cast<int>(BASIC_CHORD_QUALITY_COUNT));
    return out;
 }
 
@@ -333,7 +606,7 @@ val fretboard()
 
 EMSCRIPTEN_BINDINGS(practice)
 {
-   emscripten::function("fretboard", &fretboard);
+   emscripten::function("catalogue", &catalogue);
    emscripten::class_<Practice>("Practice")
       .constructor<const std::string&>()
       .function("saved", &Practice::saved)
@@ -341,7 +614,7 @@ EMSCRIPTEN_BINDINGS(practice)
       .function("setTheme", &Practice::setTheme)
       .function("choices", &Practice::choices)
       .function("choose", &Practice::choose)
-      .function("range", &Practice::range)
+      .function("preview", &Practice::preview)
       .function("start", &Practice::start)
       .function("hear", &Practice::hear)
       .function("cheat", &Practice::cheat)

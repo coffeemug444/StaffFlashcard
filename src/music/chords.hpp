@@ -3,6 +3,7 @@
 #include "music/fretboard.hpp"
 #include "music/note.hpp"
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -31,6 +32,8 @@ struct ChordSet
    std::string detail;
    std::vector<int> strings{}; // the string of each note, in every chord below
    std::vector<Chord> chords;
+   // Set when every voicing is in one fret position (1-based).
+   std::optional<int> position{};
 };
 
 // Where to play each note of one of the set's chords.

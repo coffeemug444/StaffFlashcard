@@ -15,6 +15,7 @@ add_executable(flashcard_tests
     musicXmlTests.cpp
     pieceSessionTests.cpp
     noteDetectorTests.cpp
+    noteLayoutTests.cpp
     pitchTests.cpp
     practiceHistoryTests.cpp
     practiceSelectionTests.cpp

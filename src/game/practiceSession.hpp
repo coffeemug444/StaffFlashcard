@@ -51,6 +51,10 @@ public:
       // Where the notes can be played within the exercise.
       std::vector<FretPlace> places;
       std::string item; // the target's name in the history
+      // The fret position (1-based) or the string that is practised, if the
+      // target was chosen from one. For an interval, the string of its root.
+      std::optional<int> position{};
+      std::optional<int> string{};
    };
 
    // The history must outlive the session.

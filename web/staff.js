@@ -4,7 +4,7 @@ import { drawing, svg } from "./svg.js";
 const BOTTOM_LINE = 7;
 const TOP_LINE = 15;
 const LOWEST = -1.5; // that has to fit
-const HIGHEST = 22.5;
+const HIGHEST = 24;
 
 // Glyphs of the music font. Sizes and distances are in staff positions.
 const CLEF = "\u{1D11E}";
@@ -15,6 +15,9 @@ const ACCIDENTAL_SIZE = 9.6;
 const CLEF_WIDTH = 9.5;
 const NOTE_WIDTH = 3.4;
 const ACCIDENTAL_WIDTH = 2.6; // with the gap to the note
+const ASIDE = 3.1; // how far a head is moved beside another one
+const COLUMN_STEP = 1.95; // from one column of accidentals to the next
+const SIGNATURE_STEP = 1.45; // from one sign of the key signature to the next
 const QUEUE_STEP = 7; // from one note of the queue to the next
 const LABEL_HEIGHT = 44; // in pixels, for two lines of text
 
@@ -32,6 +35,7 @@ export class Staff {
   #width = 0;
   #bottom = 0; // the y of staff position 0
   #labelled = false;
+  #key = null; // the key signature
   // While notes are played:
   #number = 0;
   #current = null; // the parts of the target that react
@@ -49,9 +53,10 @@ export class Staff {
   }
 
   // Staff positions, as a run of small notes.
-  showRange(positions) {
+  showRange(positions, key) {
+    this.#key = key;
     this.#show(() => {
-      const left = (CLEF_WIDTH + 3) * this.#unit;
+      const left = this.#clearX() + 2 * this.#unit;
       const room = this.#width - left - 2 * this.#unit;
       const step = Math.min(room / Math.max(positions.length - 1, 1), 3.2 * this.#unit);
       positions.forEach((position, i) => {
@@ -65,16 +70,16 @@ export class Staff {
     });
   }
 
-  // Notes with two lines of text below each: { note, lines }. Leaves out those
-  // at the end that do not fit.
+  // Notes with two lines of text below: { notes, lines }. Leaves out those at the
+  // end that do not fit. Keeps the key signature that was shown last.
   showLabelled(items) {
     this.#show(() => {
-      const left = CLEF_WIDTH * this.#unit;
+      const left = this.#clearX();
       const room = this.#width - left;
       const shown = items.slice(0, Math.max(1, Math.floor(room / 104)));
-      shown.forEach(({ note, lines }, i) => {
+      shown.forEach(({ notes, lines }, i) => {
         const x = left + (i + 0.5) * Math.min(room / shown.length, 160);
-        this.#root.append(this.#note(note, x));
+        this.#root.append(this.#notes(notes, x));
         lines.forEach((line, row) => {
           const y = this.#root.viewBox.baseVal.height - 26 + 20 * row;
           this.#root.append(
@@ -91,19 +96,21 @@ export class Staff {
       const continues = this.#number !== 0;
       const played = continues ? this.#current?.group : null;
       this.#number = state.number;
+      this.#key = state.key;
       this.#show(() => this.#drawQueue(state));
       if (continues) {
         this.#animateChange(played);
       }
     }
     const { glow, ghosts } = this.#current;
-    glow.style.opacity = state.feedback === "correct" ? state.intensity : 0;
-    ghosts.style.opacity = state.feedback === "incorrect" ? 0.55 * state.intensity : 0;
+    [...glow.children].forEach((head, i) => {
+      head.style.opacity = state.heard[i] ? state.intensity : 0;
+    });
+    ghosts.style.opacity = 0.55 * state.intensity;
     const names = state.ghosts.map((ghost) => ghost.name).join();
     if (names !== this.#current.ghostNames) {
       this.#current.ghostNames = names;
-      const x = this.#noteX();
-      ghosts.replaceChildren(...state.ghosts.map((ghost) => this.#note(ghost, x)));
+      ghosts.replaceChildren(this.#notes(state.ghosts, this.#noteX(state)));
     }
   }
 
@@ -123,11 +130,17 @@ export class Staff {
     return this.#bottom - position * this.#unit;
   }
 
-  // Where the note to play is: clear of the clef, and not far into a wide staff,
-  // so that there is room for the ones after it.
-  #noteX() {
-    const nearest = CLEF_WIDTH + ACCIDENTAL_WIDTH + NOTE_WIDTH;
-    return Math.max(nearest * this.#unit, 0.36 * this.#width);
+  // The end of the clef and the key signature.
+  #clearX() {
+    const signs = this.#key?.staff.length ?? 0;
+    return (CLEF_WIDTH + signs * SIGNATURE_STEP) * this.#unit;
+  }
+
+  // Where the notes to play are: clear of the key signature, and not far into a
+  // wide staff if others come after them.
+  #noteX({ readsAhead }) {
+    const nearest = this.#clearX() + (ACCIDENTAL_WIDTH + NOTE_WIDTH) * this.#unit;
+    return Math.max(nearest, (readsAhead ? 0.36 : 0.5) * this.#width);
   }
 
   #drawStaff() {
@@ -145,7 +158,11 @@ export class Staff {
       },
       CLEF,
     );
-    this.#root.replaceChildren(...lines, clef);
+    const signs = (this.#key?.staff ?? []).map((position, i) => {
+      const x = (CLEF_WIDTH + i * SIGNATURE_STEP) * this.#unit;
+      return this.#accidental(this.#key.accidental, position, x, "music clef");
+    });
+    this.#root.replaceChildren(...lines, clef, ...signs);
   }
 
   #line(position, left, right) {
@@ -177,42 +194,60 @@ export class Staff {
     return svg("text", { class: className, "font-size": size, ...attributes }, WHOLE_NOTE);
   }
 
-  // A whole note, with its ledger lines and accidental.
-  #note({ staff, accidental }, x) {
-    const group = svg("g", {}, ...this.#ledgerLines(staff, x), this.#head(staff, x));
-    if (accidental !== null) {
-      group.append(
-        svg(
-          "text",
-          {
-            class: "music note",
-            x: x - 4.1 * this.#unit,
-            y: this.#y(staff) + 0.1 * this.#unit,
-            "font-size": ACCIDENTAL_SIZE * this.#unit,
-          },
-          ACCIDENTALS[accidental],
-        ),
-      );
+  #accidental(modifier, position, x, className = "music note") {
+    const attributes = { x, y: this.#y(position) + 0.1 * this.#unit };
+    return svg(
+      "text",
+      { class: className, "font-size": ACCIDENTAL_SIZE * this.#unit, ...attributes },
+      ACCIDENTALS[modifier],
+    );
+  }
+
+  // Where a head is that may be moved aside.
+  #headX({ aside }, x) {
+    return x + (aside ? ASIDE * this.#unit : 0);
+  }
+
+  // Whole notes that are played together, with ledger lines and accidentals.
+  #notes(notes, x) {
+    const group = svg("g");
+    if (notes.length === 0) {
+      return group;
+    }
+    // Drawn once each, for the lowest and the highest note.
+    const staffs = notes.map(({ staff }) => staff);
+    const ledger = new Set([Math.min(...staffs), Math.max(...staffs)]);
+    for (const staff of ledger) {
+      group.append(...this.#ledgerLines(staff, x));
+    }
+    for (const note of notes) {
+      group.append(this.#head(note.staff, this.#headX(note, x)));
+      if (note.accidental !== null) {
+        const left = 4.1 + note.column * COLUMN_STEP;
+        group.append(this.#accidental(note.accidental, note.staff, x - left * this.#unit));
+      }
     }
     return group;
   }
 
-  #drawQueue({ queue }) {
-    const [target, ...upcoming] = queue;
-    const x = this.#noteX();
+  #drawQueue(state) {
+    const [target, ...upcoming] = state.queue;
+    const severalLabels = upcoming.some(({ label }) => label !== target.label);
+    const x = this.#noteX(state);
     const glow = svg("g", { class: "glow" });
     const ghosts = svg("g", { class: "ghosts" });
-    const group = svg("g", { class: "target" });
+    const group = svg("g", { class: "target" }, this.#notes(target.notes, x));
     for (const note of target.notes) {
-      glow.append(this.#head(note.staff, x, "music"));
-      group.append(this.#note(note, x));
+      glow.append(this.#head(note.staff, this.#headX(note, x), "music"));
     }
     const line = svg("g", { class: "queue" }, glow, ghosts, group);
-    upcoming.forEach(({ notes }, i) => {
+    upcoming.forEach(({ notes, label }, i) => {
       const upcomingX = x + (i + 1) * QUEUE_STEP * this.#unit;
       if (upcomingX + NOTE_WIDTH * this.#unit < this.#width) {
-        const shown = notes.map((note) => this.#note(note, upcomingX));
-        line.append(svg("g", { opacity: UPCOMING_OPACITY }, ...shown));
+        line.append(svg("g", { opacity: UPCOMING_OPACITY }, this.#notes(notes, upcomingX)));
+        if (severalLabels) {
+          line.append(svg("text", { class: "label from", x: upcomingX, y: 14 }, label));
+        }
       }
     });
     this.#root.append(line);

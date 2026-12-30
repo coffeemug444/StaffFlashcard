@@ -133,7 +133,7 @@ main {
 }
 
 .words {
-  min-height: 5.5rem;
+  min-height: 6.25rem;
 }
 
 h2 {
@@ -224,6 +224,11 @@ h2:focus {
   text-anchor: middle;
 }
 
+.label.from {
+  fill: var(--title);
+  font-size: 0.9375rem;
+}
+
 .label.detail {
   fill: var(--text-secondary);
   font-weight: normal;
@@ -253,6 +258,10 @@ h2:focus {
 
 .marker {
   fill: var(--marker);
+}
+
+.marker.scale {
+  fill: var(--title);
 }
 
 /* One that shows how quickly it was found, unlike the dots of the neck. */
@@ -354,48 +363,118 @@ button.quiet:hover {
 
 /* As high on every screen, so that the staff and the neck do not move. */
 .below-neck {
-  min-height: 6.5rem;
+  min-height: 6.75rem;
 }
 
-/* Each position hangs from the fret of the index finger. */
-.positions {
-  display: grid;
-  grid-template-columns: var(--fret-columns);
+main[data-advanced] .below-neck {
+  min-height: 9.75rem;
 }
 
-.positions button {
-  min-width: 0;
-  margin: 0.25rem 1px 0;
+/* The drills are the headline of the setup. */
+.drills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.75rem;
+}
+
+.drills button {
+  background: none;
+  border: none;
+  border-radius: 0;
   padding: 0;
-  border-radius: 0 0 0.75rem 0.75rem;
+  min-height: 2.6rem;
+  font-size: 1.75rem;
+  font-weight: bold;
+  line-height: 1.2;
+  color: var(--text-muted);
 }
 
-.positions button:first-child {
-  grid-column: 2;
+.drills button:hover {
+  color: var(--text);
 }
 
-.positions button[aria-pressed="true"] {
+.drills button[aria-pressed="true"] {
+  color: var(--title);
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 0.3em;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding-top: 0.375rem;
+}
+
+.frets,
+.even,
+.with-label {
+  flex: 0 0 100%;
+}
+
+:is(.frets, .toggles) button[aria-pressed="true"] {
   background: var(--chosen);
   border-color: var(--chosen);
   color: var(--on-chosen);
 }
 
-.positions button[aria-pressed="true"]:hover {
+:is(.frets, .toggles) button[aria-pressed="true"]:hover {
   background: var(--chosen-hover);
 }
 
-.options {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 2rem;
-  margin-top: 0.75rem;
+/* Each position hangs from the fret of the index finger. */
+.frets {
+  display: grid;
+  grid-template-columns: var(--fret-columns);
 }
 
-.options label {
+.frets button {
+  min-width: 0;
+  margin: -0.125rem 1px 0;
+  padding: 0;
+  border-radius: 0 0 0.75rem 0.75rem;
+}
+
+.frets button:first-child {
+  grid-column: 2;
+}
+
+.toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}
+
+.toggles button {
+  padding-inline: 0.9rem;
+  min-width: 3rem;
+}
+
+.even {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+}
+
+.even button {
+  min-width: 0;
+  padding-inline: 0;
+}
+
+.with-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  color: var(--text-secondary);
+}
+
+label:has(input[type="checkbox"]) {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   cursor: pointer;
 }
 
@@ -437,6 +516,7 @@ input[type="checkbox"] {
 #message {
   flex: 1;
   margin: 0;
+  text-align: right;
   color: var(--text-secondary);
 }
 
@@ -478,20 +558,36 @@ main[data-screen="summary"] :is(.on-setup, .on-practice):not(.on-summary) {
     min-height: 0;
   }
 
-  /* The frets are too narrow here to hang a button from each. */
-  .positions {
-    grid-template-columns: repeat(5, 1fr);
-    gap: 0.375rem;
-    margin-top: 0.5rem;
+  .drills {
+    gap: 0;
+    justify-content: space-between;
   }
 
-  .positions button {
+  .drills button {
+    font-size: 1.25rem;
+  }
+
+  /* The frets are too narrow here to hang a button from each. */
+  .frets {
+    grid-template-columns: repeat(5, 1fr);
+    gap: 0.375rem;
+  }
+
+  .frets button {
     margin: 0;
     border-radius: 0.375rem;
   }
 
-  .positions button:first-child {
+  .frets button:first-child {
     grid-column: auto;
+  }
+
+  .even {
+    grid-template-columns: repeat(6, 1fr);
+  }
+
+  main[data-advanced] .below-neck {
+    min-height: 0;
   }
 
   .actions {
@@ -505,6 +601,7 @@ main[data-screen="summary"] :is(.on-setup, .on-practice):not(.on-summary) {
   #message {
     flex-basis: 100%;
     order: -1;
+    text-align: left;
   }
 
   .actions button {

@@ -77,6 +77,7 @@ add_library(flashcard_core STATIC
     src/music/intervals.cpp
     src/music/musicXml.cpp
     src/music/note.cpp
+    src/music/noteLayout.cpp
     src/music/scales.cpp
     src/platform/savedFiles.cpp)
 target_include_directories(flashcard_core PUBLIC ${CMAKE_SOURCE_DIR}/src)

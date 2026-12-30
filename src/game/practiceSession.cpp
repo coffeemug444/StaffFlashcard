@@ -457,6 +457,7 @@ void PracticeSession::recordAnswer(TimePoint now)
       .seconds = seconds,
       .places = target.places,
       .mistake = m_mistake,
+      .notes = target.notes,
    });
 }
 
@@ -567,6 +568,8 @@ PracticeSession::Target PracticeSession::chooseNote(const NotePractice& practice
                       : withOwnAccidental(note)},
          .places = std::move(places),
          .item = std::move(item),
+         .position = set.position,
+         .string = set.string,
       };
    }
 }
@@ -592,7 +595,12 @@ PracticeSession::Target PracticeSession::chooseChord(const ChordPractice& practi
          .notes = {},
          .places = fingeringOf(chord, set),
          .item = set.name,
+         .position = set.position,
       };
+      if (not set.position.has_value() and not set.strings.empty())
+      {
+         target.string = set.strings.front();
+      }
       std::ranges::transform(chord, std::back_inserter(target.notes), withOwnAccidental);
       return target;
    }
