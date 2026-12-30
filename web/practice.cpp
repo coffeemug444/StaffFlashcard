@@ -243,8 +243,7 @@ std::vector<int> selectedIndices(std::span<const bool> values)
 class Practice
 {
 public:
-   // Takes what saved() returned last time, or the text of the desktop app's
-   // staff_flashcard.dat; empty the first time.
+   // Takes what saved() returned last time; empty the first time.
    explicit Practice(const std::string& saved)
       : m_saved{read(saved)}
       , m_session{std::random_device{}(), m_history}
@@ -254,7 +253,7 @@ public:
       m_settings = readSettings(settings);
       std::istringstream selection{m_saved.section(saved::SELECTION)};
       m_selection = readSelection(selection);
-      // Only the drills are here so far.
+      // Only the drills are here.
       setMode(
          m_selection,
          m_selection.last_modes.at(static_cast<std::size_t>(PracticeSection::DRILL)));

@@ -2,7 +2,7 @@
 # it says with what it said when the follower was last found good.
 #
 # DIR holds one folder per piece: piece.musicxml, recordings of it being played
-# (.wav, or .raw as the app writes them with STAFF_RECORD), and for each
+# (.wav, or .raw for mono samples without a header), and for each
 # recording a .expected file with the output of `follow-recording --all`.
 # With -DUPDATE=ON the .expected files are written instead of compared: do that
 # after a change to the follower that was checked by reading the new output.

@@ -1,3 +1,4 @@
+include(FetchContent)
 FetchContent_Declare(doctest
     GIT_REPOSITORY https://github.com/doctest/doctest.git
     GIT_TAG v2.5.3
@@ -37,7 +38,7 @@ target_compile_definitions(flashcard_tests PRIVATE
 
 add_test(NAME flashcard_tests COMMAND flashcard_tests)
 
-# Real playing, followed as the app would. The recordings are large and are
+# Real playing, followed through its piece. The recordings are large and are
 # not in the repository; without them this is skipped. See checkRecordings.cmake.
 add_test(NAME follower_recordings
     COMMAND ${CMAKE_COMMAND}

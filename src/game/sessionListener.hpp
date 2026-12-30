@@ -9,9 +9,8 @@
 #include <span>
 
 // Lets a practice session hear: analyses the sound for what the session asks
-// for at the moment, and tells the session what was heard. For sound that
-// arrives on the thread that the session is used on; the desktop app, where it
-// does not, passes it on through a DetectionChannel instead.
+// for at the moment, and tells the session what was heard. The sound has to
+// arrive on the thread that the session is used on.
 class SessionListener
 {
 public:

@@ -6,10 +6,10 @@
 #include <string_view>
 #include <vector>
 
-// Everything the app keeps between runs, in one file next to the executable.
-// The file is made of sections: a line with the section's name in square
-// brackets, and then its text. What the text means is up to whoever reads the
-// section. No line of a text may itself be a name in square brackets.
+// Everything the app keeps between runs, as one text. It is made of sections: a
+// line with the section's name in square brackets, and then its text. What the
+// text means is up to whoever reads the section. No line of a text may itself
+// be a name in square brackets.
 class SavedData
 {
 public:

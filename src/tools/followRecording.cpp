@@ -15,10 +15,10 @@
 #include <string>
 #include <vector>
 
-// Follows a piece through a recording as the app would, and says when it
-// moved on and what it heard. For working on the detection with real playing:
-// a WAV file, or what the app wrote with STAFF_RECORD set. Both have to be
-// 16-bit samples at 44.1 kHz.
+// Follows a piece through a recording as a practice session would, and says
+// when it moved on and what it heard. For working on the detection with real
+// playing: a WAV file, or mono samples without a header. Both have to be 16-bit
+// samples at 44.1 kHz.
 
 namespace
 {
