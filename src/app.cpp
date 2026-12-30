@@ -2,7 +2,7 @@
 
 #include "game/progress.hpp"
 #include "pieceLibrary.hpp"
-#include "platform/savedFiles.hpp"
+#include "platform/appPaths.hpp"
 #include "ui/canvas.hpp"
 #include "ui/theme.hpp"
 #include "windowIcon.hpp"
@@ -14,20 +14,16 @@
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
-#include <fstream>
 #include <optional>
 #include <random>
+#include <sstream>
 #include <utility>
 
 namespace
 {
 
-constexpr std::string_view DEVICE_FILE = "saved_device.dat";
-constexpr std::string_view SELECTION_FILE = "saved_selection.dat";
+constexpr std::string_view SAVED_FILE = "staff_flashcard.dat";
 constexpr unsigned FRAMERATE_LIMIT = 144;
-
-constexpr std::string_view SETTINGS_FILE = "settings.dat";
-constexpr std::string_view HISTORY_FILE = "practice_history.dat";
 constexpr int MIN_ANSWERS_FOR_SUMMARY = 5;
 constexpr sf::Vector2u MINIMUM_WINDOW_SIZE{480, 320};
 constexpr unsigned ANTI_ALIASING = 4;
@@ -84,42 +80,49 @@ sf::State stateFor(const Settings& settings)
    return settings.fullscreen ? sf::State::Fullscreen : sf::State::Windowed;
 }
 
-Settings loadSettings()
+Settings loadSettings(const SavedData& saved_data)
 {
-   std::ifstream file = openSavedFile(SETTINGS_FILE);
-   return readSettings(file);
+   std::istringstream text{saved_data.section(saved::SETTINGS)};
+   return readSettings(text);
 }
 
-PracticeHistory loadHistory()
+PracticeHistory loadHistory(const SavedData& saved_data)
 {
-   std::ifstream file = openSavedFile(HISTORY_FILE);
+   std::istringstream text{saved_data.section(saved::HISTORY)};
    PracticeHistory history;
-   history.read(file);
+   history.read(text);
    return history;
 }
 
-PracticeSelection loadSelection()
+PracticeSelection loadSelection(const SavedData& saved_data)
 {
-   std::ifstream file = openSavedFile(SELECTION_FILE);
-   return readSelection(file);
+   std::istringstream text{saved_data.section(saved::SELECTION)};
+   return readSelection(text);
 }
 
-void saveSelection(const PracticeSelection& selection)
+// The audio input that was used last, or nothing.
+std::string loadDevice(const SavedData& saved_data)
 {
-   saveFile(SELECTION_FILE, [&](std::ostream& out) { writeSelection(out, selection); });
+   std::istringstream text{saved_data.section(saved::DEVICE)};
+   std::string key;
+   std::string device;
+   text >> key >> std::ws;
+   std::getline(text, device);
+   return device;
 }
 
 } // namespace
 
 App::App()
-   : m_settings{loadSettings()}
+   : m_saved{loadSavedData(appFile(SAVED_FILE))}
+   , m_settings{loadSettings(m_saved)}
    , m_window{
         videoModeFor(m_settings),
         WINDOW_TITLE,
         sf::Style::Default,
         stateFor(m_settings),
         contextSettings()}
-   , m_history{loadHistory()}
+   , m_history{loadHistory(m_saved)}
    , m_session{std::random_device{}(), m_history}
    , m_audio_processor{m_channel}
    , m_audio_setup{
@@ -141,7 +144,7 @@ App::App()
               },
         }}
    , m_staff_setup{
-        loadSelection(),
+        loadSelection(m_saved),
         m_settings.practice,
         m_settings.advanced,
         {
@@ -153,7 +156,8 @@ App::App()
            .rename_piece = renamePiece,
            .import_piece = [this] { m_importer.start(); },
            .back = [this] { showHome(); },
-           .selection_changed = saveSelection,
+           .selection_changed =
+              [this](const PracticeSelection& selection) { saveSelection(selection); },
            .options_changed =
               [this](const PracticeOptions& options) {
                  m_settings.practice = options;
@@ -502,22 +506,33 @@ void App::toggleTheme()
    saveSettings();
 }
 
-void App::saveSettings() const
+void App::save(std::string_view section, const std::function<void(std::ostream&)>& write)
 {
-   saveFile(SETTINGS_FILE, [&](std::ostream& out) { writeSettings(out, m_settings); });
+   std::ostringstream text;
+   write(text);
+   m_saved.set(section, text.str());
+   saveData(appFile(SAVED_FILE), m_saved);
+}
+
+void App::saveSettings()
+{
+   save(saved::SETTINGS, [&](std::ostream& out) { writeSettings(out, m_settings); });
+}
+
+void App::saveSelection(const PracticeSelection& selection)
+{
+   save(saved::SELECTION, [&](std::ostream& out) { writeSelection(out, selection); });
 }
 
 void App::saveHistory()
 {
    m_last_history_save = Clock::now();
-   saveFile(HISTORY_FILE, [&](std::ostream& out) { m_history.write(out); });
+   save(saved::HISTORY, [&](std::ostream& out) { m_history.write(out); });
 }
 
 bool App::selectSavedDevice()
 {
-   std::string device;
-   std::ifstream file = openSavedFile(DEVICE_FILE);
-   std::getline(file, device);
+   const std::string device = loadDevice(m_saved);
    return std::ranges::contains(AudioProcessor::getAvailableDevices(), device)
       and m_audio_processor.setDevice(device);
 }
@@ -536,7 +551,7 @@ void App::pickDevice(const std::string& device)
       m_audio_setup.showError("Could not record from that input. Please choose another.");
       return;
    }
-   saveFile(DEVICE_FILE, [&](std::ostream& out) { out << device; });
+   save(saved::DEVICE, [&](std::ostream& out) { out << "name " << device; });
    m_audio_setup.setListening(device, Clock::now());
 }
 

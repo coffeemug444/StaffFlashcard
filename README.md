@@ -11,7 +11,7 @@ You need CMake 3.28 or newer, a C++23 compiler, and an internet connection for t
 Run the tests with `ctest --test-dir build --output-on-failure`.
 
 # Usage #
-Run `build/bin/StaffFlashcard`. Choose the audio input connected to your guitar: the app listens to it and shows its input level, so you can check that it is the right one before you continue. The last working device is remembered and used straight away the next time. The last selection for each exercise type, your settings, the window's size and position, and your results are also remembered. Everything is stored in `.dat` files next to the program.
+Run `build/bin/StaffFlashcard`. Choose the audio input connected to your guitar: the app listens to it and shows its input level, so you can check that it is the right one before you continue. The last working device is remembered and used straight away the next time. The last selection for each exercise type, your settings, the window's size and position, and your results are also remembered. Everything is stored in `staff_flashcard.dat` next to the program.
 
 The home screen then offers two kinds of practice, **Drill** and **Play**, and below them the tuner, your progress, the audio input, the theme and a list of the keys. The next time, the program opens straight into the kind you used last; **Back** returns to the home screen.
 
@@ -37,7 +37,7 @@ The same can be done from a terminal, where the pages are given in order and the
 tools/scan_to_piece.py --name "Adelita" page1.jpg page2.jpg
 ```
 
-`build/bin/piece-info --steps FILE` lists what the app will ask for.
+`build/bin/StaffFlashcard --piece-info --steps FILE` lists what the app will ask for.
 
 Below the choices of a drill are some options; hover over one to see what it does:
 - **Fretboard hint**: after five seconds, a fretboard shows where to play. Never shown during a sprint.

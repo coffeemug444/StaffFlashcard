@@ -6,6 +6,7 @@
 #include "game/practiceSession.hpp"
 #include "game/settings.hpp"
 #include "pieceImporter.hpp"
+#include "platform/savedFiles.hpp"
 #include "screens/audioSetup.hpp"
 #include "screens/homeScreen.hpp"
 #include "screens/practiceScreen.hpp"
@@ -19,8 +20,11 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
+#include <iosfwd>
 #include <optional>
 #include <string>
+#include <string_view>
 
 // Owns the window and switches between the audio setup, the home screen, the
 // practice setup, the running practice session, its summary, the tuner and the
@@ -73,8 +77,11 @@ private:
    void restartExercise();
    // Shows the summary, or the practice setup after a very short session.
    void finishExercise();
-   void saveSettings() const;
+   void saveSettings();
    void saveHistory();
+   void saveSelection(const PracticeSelection& selection);
+   // Puts what `write` writes in a section of the saved file, and saves it.
+   void save(std::string_view section, const std::function<void(std::ostream&)>& write);
 
    void showTuner();
    void showProgress();
@@ -102,6 +109,7 @@ private:
 
    Screen& currentScreen();
 
+   SavedData m_saved; // read by the members below
    Settings m_settings;
    sf::RenderWindow m_window;
    sf::RenderTexture m_previous_frame;

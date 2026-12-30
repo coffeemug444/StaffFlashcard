@@ -1,3 +1,5 @@
+#include "pieceInfo.hpp"
+
 #include "music/musicXml.hpp"
 
 #include <cstdlib>
@@ -6,15 +8,12 @@
 #include <sstream>
 #include <string>
 
-// Reads a MusicXML file as the app would and says what it found. With --steps
-// it also lists what is to be played, one step per line.
-int main(int argc, char** argv)
+int printPieceInfo(std::span<const std::string> arguments)
 {
    bool list_steps = false;
    std::string path;
-   for (int i = 1; i < argc; ++i)
+   for (const std::string& argument : arguments)
    {
-      const std::string argument = argv[i];
       if (argument == "--steps")
       {
          list_steps = true;
@@ -26,7 +25,7 @@ int main(int argc, char** argv)
    }
    if (path.empty())
    {
-      std::cerr << "Usage: piece-info [--steps] FILE.musicxml\n";
+      std::cerr << "Usage: StaffFlashcard --piece-info [--steps] FILE.musicxml\n";
       return EXIT_FAILURE;
    }
 

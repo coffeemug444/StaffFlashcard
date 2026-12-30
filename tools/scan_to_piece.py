@@ -161,11 +161,13 @@ def merge(results: list[Path], title: str) -> ET.ElementTree:
 
 
 def report(piece: Path) -> None:
-    """Says what the app makes of the piece, if its checker has been built."""
-    checker = APP_DIRECTORY / ("piece-info.exe" if os.name == "nt" else "piece-info")
-    if not checker.exists():
+    """Says what the app makes of the piece, if the app has been built."""
+    app = APP_DIRECTORY / ("StaffFlashcard.exe" if os.name == "nt" else "StaffFlashcard")
+    if not app.exists():
         return
-    done = subprocess.run([checker, str(piece)], capture_output=True, text=True, check=False)
+    done = subprocess.run(
+        [app, "--piece-info", str(piece)], capture_output=True, text=True, check=False
+    )
     if done.returncode != 0:
         fail(f"{piece.name} was imported, but: {(done.stdout + done.stderr).strip()}")
     print(done.stdout.strip(), flush=True)

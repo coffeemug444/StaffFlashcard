@@ -18,8 +18,6 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-
 include(FetchContent)
 
 # The freetype bundled with SFML for Windows builds predates CMake 4.
@@ -68,7 +66,8 @@ add_library(flashcard_core STATIC
     src/music/intervals.cpp
     src/music/musicXml.cpp
     src/music/note.cpp
-    src/music/scales.cpp)
+    src/music/scales.cpp
+    src/platform/savedFiles.cpp)
 target_include_directories(flashcard_core PUBLIC ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(flashcard_core PUBLIC flashcard_options)
 if(STAFF_AUDIO_DEBUG)
@@ -93,9 +92,9 @@ add_executable(StaffFlashcard
     src/app.cpp
     src/audio/audioProcessor.cpp
     src/pieceImporter.cpp
+    src/pieceInfo.cpp
     src/pieceLibrary.cpp
     src/platform/process.cpp
-    src/platform/savedFiles.cpp
     src/screens/audioSetup.cpp
     src/screens/homeScreen.cpp
     src/screens/pieceList.cpp
@@ -114,14 +113,15 @@ add_executable(StaffFlashcard
     src/windowIcon.cpp)
 target_link_libraries(StaffFlashcard PRIVATE
     flashcard_ui flashcard_core SFML::Graphics SFML::Window SFML::System SFML::Audio)
-
-# Says what the app would make of a MusicXML file; used by tools/scan_to_piece.py.
-add_executable(piece-info src/tools/pieceInfo.cpp)
-target_link_libraries(piece-info PRIVATE flashcard_core)
+# Only the app and what it needs when it runs go to bin.
+set_target_properties(StaffFlashcard PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 # Follows a piece through a recording as the app would; for working on the detection.
 add_executable(follow-recording src/tools/followRecording.cpp)
 target_link_libraries(follow-recording PRIVATE flashcard_core)
+set_target_properties(follow-recording PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/tools)
 
 if(WIN32)
     set_target_properties(StaffFlashcard PROPERTIES WIN32_EXECUTABLE TRUE)

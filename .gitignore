@@ -10,3 +10,5 @@ tests/recordings/*/*.wav
 tests/recordings/*/*.raw
 tests/recordings/*/*.actual
 tests/recordings/*/piece.musicxml
+
+__pycache__
